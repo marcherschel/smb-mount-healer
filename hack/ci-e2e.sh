@@ -15,7 +15,7 @@ set -euo pipefail
 HEALER_NS=smb-mount-healer-system
 # Fallback for collect_dmesg; same image as the chaos DaemonSet.
 # renovate: datasource=docker depName=alpine
-DMESG_IMAGE=alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+DMESG_IMAGE=alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
 # Full id of the container this script runs in. Docker bind-mounts
 # /var/lib/docker/containers/<id>/{hostname,hosts,resolv.conf} into every
