@@ -25,7 +25,9 @@ name: release-chart
 # kubeconform, promtool) and the dashboard/alert metric names. The Go suite
 # (unit, envtest, e2e) never runs here; it gates the app release.
 # With input `tag`, an existing chart tag is released again (for example after
-# a failed run); `bump` is ignored then. Run it on main or on that chart-v* tag:
+# a failed run); `bump` is ignored then. If that run already pushed the chart
+# to GHCR, the published package is reused (after checking it matches the tag)
+# instead of being pushed again, and the remaining steps run on it. Run it on main or on that chart-v* tag:
 # the signatures name that ref, and SECURITY.md accepts only those.
 
 on:
@@ -183,7 +185,7 @@ jobs:
       image: ghcr.io/marcherschel/smb-mount-healer-ci:f240ac92682eea72cf37e1996724dd559d02797b@sha256:586218b4b8b19f8c211f1154e9753d149c6238d9c656d096e903255a19e1bdcc
     outputs:
       version: ${{ steps.check.outputs.version }}
-      digest: ${{ steps.push.outputs.digest }}
+      digest: ${{ steps.push.outputs.digest || steps.existing.outputs.digest }}
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       IMAGE_REPO: ghcr.io/${{ github.repository_owner }}/smb-mount-healer
@@ -200,10 +202,13 @@ jobs:
           printf '%s' "$GHCR_TOKEN" | helm registry login ghcr.io -u "${{ github.actor }}" --password-stdin
           printf '%s' "$GHCR_TOKEN" | oras login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      # Tag == Chart.yaml version, the version is not published yet, and the
+      # Tag == Chart.yaml version, the version is not published yet (or, when
+      # an existing tag is released again, may be: then it is reused), and the
       # image the chart deploys by default (appVersion) exists.
       - name: Check versions
         id: check
+        env:
+          RERELEASE: ${{ inputs.tag != '' }}
         run: |
           chart=production/smb-mount-healer/Chart.yaml
           version=$(yq '.version' "$chart")
@@ -212,10 +217,16 @@ jobs:
             echo "::error::tag ${TAG} does not match Chart.yaml version ${version}"
             exit 1
           fi
-          # GHCR lets a tag be overwritten, so refuse to re-push a version.
+          # GHCR lets a tag be overwritten, so never re-push a version. A run
+          # releasing an existing tag again resumes with the published chart.
+          published=false
           if oras manifest fetch "${CHART_REPO}/smb-mount-healer:${version}" >/dev/null 2>&1; then
-            echo "::error::chart smb-mount-healer ${version} is already published; release a new version instead"
-            exit 1
+            if [ "$RERELEASE" != true ]; then
+              echo "::error::chart smb-mount-healer ${version} is already published; release a new version instead"
+              exit 1
+            fi
+            published=true
+            echo "chart smb-mount-healer ${version} is already published; reusing it"
           fi
           if ! oras manifest fetch "${IMAGE_REPO}:${app_version}" >/dev/null; then
             echo "::error::appVersion ${app_version}: image ${IMAGE_REPO}:${app_version} does not exist (release the app first: tag v${app_version})"
@@ -223,9 +234,35 @@ jobs:
           fi
           echo "chart ${version}, appVersion ${app_version}"
           echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "published=${published}" >> "$GITHUB_OUTPUT"
 
       - name: Build release assets (make dist-chart)
         run: make dist-chart CHART_VERSION="$TAG"
+
+      # helm package is not byte-reproducible, so a chart that is already
+      # published replaces the fresh package (same content, checked), keeping
+      # the GitHub release, attestation and signatures on the GHCR digest.
+      - name: Reuse the published chart package
+        id: existing
+        if: steps.check.outputs.published == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          tgz="smb-mount-healer-${VERSION}.tgz"
+          tmp="${RUNNER_TEMP}/published"
+          mkdir -p "${tmp}/pulled" "${tmp}/built" "${tmp}/pkg"
+          helm pull "oci://${CHART_REPO}/smb-mount-healer" --version "$VERSION" --destination "${tmp}/pkg"
+          tar -xzf "${tmp}/pkg/${tgz}" -C "${tmp}/pulled"
+          tar -xzf "dist/chart/${tgz}" -C "${tmp}/built"
+          if ! diff -r "${tmp}/pulled" "${tmp}/built"; then
+            echo "::error::published chart ${VERSION} differs from ${TAG}; release a new version instead"
+            exit 1
+          fi
+          cp "${tmp}/pkg/${tgz}" "dist/chart/${tgz}"
+          (cd dist/chart && sha256sum -- * >SHA256SUMS)
+          digest=$(oras manifest fetch --descriptor "${CHART_REPO}/smb-mount-healer:${VERSION}" | yq -r '.digest')
+          echo "published ${CHART_REPO}/smb-mount-healer:${VERSION}@${digest}"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
 
       # Provenance of the chart package on the GitHub release:
       # gh attestation verify smb-mount-healer-A.B.C.tgz --repo <owner>/smb-mount-healer
@@ -244,6 +281,7 @@ jobs:
 
       - name: Push chart
         id: push
+        if: steps.check.outputs.published != 'true'
         env:
           VERSION: ${{ steps.check.outputs.version }}
         run: |
