@@ -5,7 +5,7 @@
 # Downloads run once on the build platform (no emulation); only the final
 # apt-get layer runs under the target platform.
 
-FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9 AS tools
+FROM --platform=$BUILDPLATFORM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0 AS tools
 
 ARG TARGETARCH
 ARG KUBECTL_VERSION
@@ -90,7 +90,7 @@ RUN : "${ORAS_VERSION:?build-arg ORAS_VERSION is required}"; \
 # docker CLI + buildx plugin (static binaries; version pinned by digest)
 FROM docker:29.9.0-cli@sha256:1a4c7cb63513f349bdad01fcc6e0f3f2f67d37b9da86f14dc0d4a0942eecda00 AS docker-cli
 
-FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9
+FROM golang:1.27.3-bookworm@sha256:dc0963f32053e4bc451d24d87e3892d42d01021b61f093e98eb95c0352bb84b0
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
