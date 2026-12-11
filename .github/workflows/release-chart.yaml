@@ -77,10 +77,34 @@ jobs:
         - /var/run/docker.sock:/var/run/docker.sock
     outputs:
       tag: ${{ steps.plan.outputs.tag }}
+      new: ${{ steps.plan.outputs.new }}
     steps:
+      # Input `tag` without surrounding whitespace (a pasted " chart-vA.B.C"
+      # broke the checkout), checked before anything uses it.
+      - name: Tag input
+        id: input
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          tag=$(printf '%s' "$INPUT_TAG" | tr -d '[:space:]')
+          if [ -n "$tag" ]; then
+            if [[ ! "$tag" =~ ^chart-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+              echo "::error::tag '${INPUT_TAG}' is not chart-vA.B.C[-pre]"
+              exit 1
+            fi
+            # The cosign signature names the ref the workflow ran on; SECURITY.md
+            # documents main or a chart-v* tag. Refuse anything else before a
+            # chart is published with a signature nobody can verify.
+            if [ "$GITHUB_REF" != refs/heads/main ] && [[ "$GITHUB_REF" != refs/tags/chart-v* ]]; then
+              echo "::error::release ${tag} again from main or a chart-v* tag, not ${GITHUB_REF}"
+              exit 1
+            fi
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          ref: ${{ steps.input.outputs.tag && format('refs/tags/{0}', steps.input.outputs.tag) || github.sha }}
           fetch-depth: 0 # tags: next version, latest app release, previous changes
 
       # New release: next version from the tags, release commit stamped on top
@@ -88,23 +112,12 @@ jobs:
       - name: Version and release commit
         id: plan
         env:
-          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TAG: ${{ steps.input.outputs.tag }}
           BUMP: ${{ inputs.bump }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
           chart=production/smb-mount-healer
           if [ -n "$INPUT_TAG" ]; then
-            if [[ ! "$INPUT_TAG" =~ ^chart-v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
-              echo "::error::tag ${INPUT_TAG} is not chart-vA.B.C[-pre]"
-              exit 1
-            fi
-            # The cosign signature names the ref the workflow ran on; SECURITY.md
-            # documents main or a chart-v* tag. Refuse anything else before a
-            # chart is published with a signature nobody can verify.
-            if [ "$GITHUB_REF" != refs/heads/main ] && [[ "$GITHUB_REF" != refs/tags/chart-v* ]]; then
-              echo "::error::release ${INPUT_TAG} again from main or a chart-v* tag, not ${GITHUB_REF}"
-              exit 1
-            fi
             echo "release existing tag ${INPUT_TAG}"
             echo "tag=${INPUT_TAG}" >> "$GITHUB_OUTPUT"
             echo "new=false" >> "$GITHUB_OUTPUT"
@@ -208,7 +221,7 @@ jobs:
       - name: Check versions
         id: check
         env:
-          RERELEASE: ${{ inputs.tag != '' }}
+          RERELEASE: ${{ needs.prepare.outputs.new == 'false' }}
         run: |
           chart=production/smb-mount-healer/Chart.yaml
           version=$(yq '.version' "$chart")
