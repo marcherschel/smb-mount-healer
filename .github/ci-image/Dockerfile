@@ -88,7 +88,7 @@ RUN : "${ORAS_VERSION:?build-arg ORAS_VERSION is required}"; \
     install -m 0755 oras /out/oras
 
 # docker CLI + buildx plugin (static binaries; version pinned by digest)
-FROM docker:29.9.0-cli@sha256:1a4c7cb63513f349bdad01fcc6e0f3f2f67d37b9da86f14dc0d4a0942eecda00 AS docker-cli
+FROM docker:29.10.2-cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439 AS docker-cli
 
 FROM golang:1.27.3-bookworm@sha256:d9b6a1beb9474adc2a1ce842573639b44b2a0dd49b6669f51d3821baf9ec37c9
 
