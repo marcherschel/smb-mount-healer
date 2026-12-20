@@ -225,7 +225,7 @@ changes without a new image. While the versions are `0.x` the API is
 
 ## Maintainers
 
-| Name | Email | Url |
+| Name | Email | URL |
 | ---- | ------ | --- |
 | Marc Herschel |  | <https://github.com/marcherschel> |
 
