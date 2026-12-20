@@ -2,12 +2,12 @@ module github.com/marcherschel/smb-mount-healer
 
 go 1.26.0
 
-toolchain go1.27.3
+toolchain go1.27.5
 
 require (
 	github.com/go-logr/logr v1.4.4
 	github.com/google/go-cmp v0.7.0
-	github.com/moby/sys/mountinfo v0.7.4
+	github.com/moby/sys/mountinfo v0.8.0
 	github.com/onsi/gomega v1.44.0
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3

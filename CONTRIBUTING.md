@@ -52,7 +52,7 @@ existing tags (`hack/next-version.sh`):
 | `bump: patch` / `minor` / `major` | `0.1.5` / `0.2.0` / `1.0.0`; promotes an open release candidate of that version |
 | ... with `prerelease` | `0.1.5-rc.1` / `0.2.0-rc.1` / `1.0.0-rc.1` (or the next `-rc.N` of that version) |
 | `bump: rc` | the next candidate of the open release candidate line (`0.2.0-rc.1` -> `0.2.0-rc.2`); fails if none is open |
-| `tag: <existing tag>` | releases that existing tag again (for example after a failed run); `bump` is ignored |
+| `tag: <existing tag>` | releases that existing tag again (for example after a failed run); `bump` is ignored. A chart the failed run already pushed to GHCR is reused, not pushed again |
 
 | | App | Chart |
 |---|---|---|
@@ -107,6 +107,11 @@ are dropped automatically, so they never have to be cleaned up.
    alert metric names; the Go suite gates the app release, not the chart),
    tags it `chart-vA.B.C` and publishes. It refuses a version that is
    already published, or an `appVersion` whose image does not exist.
+4. If a run fails after tagging (for example a Sigstore outage while
+   signing), run `release-chart` on `main` again with `tag: chart-vA.B.C`;
+   do not use "Re-run all jobs", which computes the next version instead.
+   A chart that run already pushed is reused, after checking that its
+   content matches the tag.
 
 When a change needs both (for example a new setting in the binary and the
 chart), release the app first and the chart after it.
