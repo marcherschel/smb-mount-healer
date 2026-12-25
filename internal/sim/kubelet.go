@@ -277,7 +277,7 @@ func (k *Kubelet) stageVolume(pv *PV, v *volState) bool {
 	}
 	if !w.Samba.canMount(pv.Server) {
 		d := v.stage.fail(w.Now())
-		k.trace("stage %s failed: mount error(112): Host is down (retry in %s)", pv.Name, d)
+		k.trace("stage %s failed: %s (retry in %s)", pv.Name, w.Samba.mountError(pv.Server), d)
 		return false
 	}
 	if _, ok := h.Dirs.Dir(pv.GMPath); !ok {
