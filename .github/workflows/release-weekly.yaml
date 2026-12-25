@@ -1,0 +1,98 @@
+name: release-weekly
+
+# Automatic weekly release of what landed on main (mostly Renovate updates,
+# which merge on their own once CI is green). Two stages, in order:
+#   1. app    release-app.yaml   (CI suite, tag vX.Y.Z, image, binaries)
+#   2. chart  release-chart.yaml (stamped release commit, tag chart-vA.B.C),
+#             which pins the app release of stage 1 as its appVersion
+# hack/release-plan.sh decides from the tags what is due:
+#   app    patch; minor when a Kubernetes library (k8s.io/*,
+#          controller-runtime) moved in go.mod; none when nothing the image is
+#          built from changed since the latest stable vX.Y.Z
+#   chart  patch (also whenever the app is released); minor when the CRDs
+#          changed; none when the chart did not change since the latest
+#          stable chart-vA.B.C
+# A week without changes releases nothing. The plan compares with the tags, not
+# with the last seven days, so a week whose release failed is released the
+# next week (or run this workflow by hand). The chart stage never runs after a
+# failed app stage. A manual run with `dry_run` only shows the plan.
+# Features and majors are still released by hand (release-app, release-chart)
+# before the schedule; otherwise they ship as the patch computed here.
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only show which releases are due"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-weekly
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    outputs:
+      app: ${{ steps.plan.outputs.app }}
+      chart: ${{ steps.plan.outputs.chart }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the release tags
+          ref: ${{ github.sha }}
+
+      - name: Releases due (hack/release-plan.sh)
+        id: plan
+        env:
+          DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          hack/release-plan.sh 2>"${RUNNER_TEMP}/why.txt" | tee -a "$GITHUB_OUTPUT"
+          cat "${RUNNER_TEMP}/why.txt"
+          {
+            echo "### Weekly release plan$([ "$DRY_RUN" = true ] && echo " (dry run)")"
+            echo
+            echo '```'
+            cat "${RUNNER_TEMP}/why.txt"
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
+
+  app:
+    name: App release
+    needs: plan
+    if: needs.plan.outputs.app != 'none' && !inputs.dry_run
+    uses: ./.github/workflows/release-app.yaml
+    with:
+      bump: ${{ needs.plan.outputs.app }}
+    permissions:
+      contents: write # create the tag, GitHub release
+      packages: write # push and sign the image
+      id-token: write # attestations, keyless cosign signature
+      attestations: write
+
+  chart:
+    name: Chart release
+    needs: [plan, app]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.chart != 'none' && !inputs.dry_run &&
+        (needs.app.result == 'success' || needs.app.result == 'skipped') }}
+    uses: ./.github/workflows/release-chart.yaml
+    with:
+      bump: ${{ needs.plan.outputs.chart }}
+    permissions:
+      contents: write # push the release tag, GitHub release
+      packages: write # push and sign the chart
+      id-token: write # attestation, keyless cosign signature
+      attestations: write

@@ -13,7 +13,7 @@
 #         dashboard metric names, chart defaults vs binary defaults): the chart
 #         (production/smb-mount-healer/) and its monitoring sources
 #         (monitoring/), the lint config, the scripts only the lint job runs
-#         (including hack/ci-needs-run_test.sh),
+#         (including hack/ci-needs-run_test.sh and hack/release-plan_test.sh),
 #         and tools.env (golangci-lint, helm and helm-docs pins).
 #   none  nothing: Markdown (except docs/state-machine.md), images and demo
 #         media, workflows other than ci.yaml, the octo-sts trust policies,
@@ -24,12 +24,12 @@
 set -euo pipefail
 
 ignored='(\.md$)|(\.(png|gif|svg|mp4)$)|(^docs/demo/)'
-ignored+='|(^\.github/workflows/(renovate|release-app|release-chart|ci-image|scorecard|codeql)\.yaml$)|(^\.github/chainguard/)'
+ignored+='|(^\.github/workflows/(renovate|release-app|release-chart|release-weekly|ci-image|scorecard|codeql)\.yaml$)|(^\.github/chainguard/)'
 ignored+='|(^\.github/ci-image/)|(^\.devcontainer/)|(^hack/tools/install\.sh$)'
-ignored+='|(^Dockerfile$)|(^hack/(dist-app|dist-chart|next-version|stamp-chart)\.sh$)'
+ignored+='|(^Dockerfile$)|(^hack/(dist-app|dist-chart|next-version|stamp-chart|release-plan)\.sh$)'
 ignored+='|(^LICENSE$)|(^\.gitignore$)|(^renovate\.json$)'
 lint='(^production/smb-mount-healer/)|(^monitoring/)|(^\.golangci\.yaml$)|(^tools\.env$)'
-lint+='|(^hack/(chart-test|check-dashboard-metrics|sync-chart|ci-needs-run_test)\.sh$)'
+lint+='|(^hack/(chart-test|check-dashboard-metrics|sync-chart|ci-needs-run_test|release-plan_test)\.sh$)'
 always='^docs/state-machine\.md$'
 
 files=$(grep -v '^[[:space:]]*$' || true)

@@ -23,8 +23,8 @@ count as passed):
 
 - **nothing:** Markdown, images/demo media, workflows other than `ci.yaml`,
   the CI image sources, the devcontainer, release-only files (`Dockerfile`,
-  `hack/dist-*.sh`, `hack/next-version.sh`, `hack/stamp-chart.sh`),
-  `renovate.json`, `LICENSE`, `.gitignore`.
+  `hack/dist-*.sh`, `hack/next-version.sh`, `hack/stamp-chart.sh`,
+  `hack/release-plan.sh`), `renovate.json`, `LICENSE`, `.gitignore`.
 - **lint job only:** the chart (`production/smb-mount-healer/`), `monitoring/`,
   `.golangci.yaml`, the lint-only scripts and `tools.env` (chart lint/test,
   generated files, chart defaults).
@@ -43,9 +43,11 @@ which transitions changed.
 
 The app (binary + image) and the chart are released independently, from
 different tags in this repository. Nobody picks or bumps a version by hand:
-both releases are started from the Actions tab (Run workflow, on `main`)
-with the kind of release, and the workflow computes the version from the
-existing tags (`hack/next-version.sh`):
+`release-weekly` releases what landed on `main` every week on its own (see
+[Weekly automatic release](#weekly-automatic-release)), and both releases can
+be started from the Actions tab (Run workflow, on `main`) with the kind of
+release; the workflow computes the version from the existing tags
+(`hack/next-version.sh`):
 
 | Input | Next version (example: latest stable 0.1.4) |
 |---|---|
@@ -71,6 +73,29 @@ GitHub OIDC). The app release also publishes SBOMs: BuildKit attaches one per
 platform to the image, syft writes one per binary from its Go build info
 (`make dist-app`, pinned `SYFT_VERSION`), the GitHub release carries all of
 them, and each binary gets an SBOM attestation next to its provenance.
+
+### Weekly automatic release
+
+Renovate PRs merge on their own once the required checks pass (GitHub
+auto-merge; updates without a release timestamp, such as image digests, are
+not held by the one-day `minimumReleaseAge`). Every Monday at 06:00 UTC
+`.github/workflows/release-weekly.yaml` releases what landed on `main`, in
+two stages: first the app (it calls `release-app`), then the chart (it calls
+`release-chart`, which pins that new app release). `hack/release-plan.sh`
+compares `main` with the latest stable tags and picks the bump:
+
+| | none | patch | minor |
+|---|---|---|---|
+| App (since the latest `vX.Y.Z`) | nothing the image is built from changed (`go.mod`, `go.sum`, `Dockerfile`, `api/`, `cmd/`, `internal/`; tests and testdata excluded) | any other such change | a Kubernetes library moved (`k8s.io/*` or `sigs.k8s.io/controller-runtime` in `go.mod`) |
+| Chart (since the latest `chart-vA.B.C`) | the chart did not change (Renovate's `appVersion` bump on `main` alone does not count) | the chart changed, or the app is released in the same run | the CRDs (`templates/crds/`) changed |
+
+A week without changes releases nothing. Since the plan compares with the
+tags, a week whose release failed is released the following week; the chart
+stage never runs after a failed app stage. Run `release-weekly` by hand with
+`dry_run` to see the plan without releasing. Features and breaking changes
+still need a manual `minor`/`major` release before Monday; otherwise they
+ship as the patch the weekly run computes. The signatures name
+`release-app.yaml` / `release-chart.yaml` as for a manual run.
 
 ### App release
 

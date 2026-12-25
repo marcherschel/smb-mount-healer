@@ -26,6 +26,9 @@ name: release-app
 #   - a manual run (workflow_dispatch) with skip_tests.
 # A manual run with input `tag` re-releases an existing tag whose run failed
 # (`bump` is ignored then).
+# release-weekly.yaml calls this workflow (workflow_call, input `bump`) for
+# the automatic weekly release; the signatures still name this file, so the
+# identity in SECURITY.md is the same.
 
 on:
   push:
@@ -43,6 +46,24 @@ on:
         default: false
       tag:
         description: "Optional: release this existing app tag again (vX.Y.Z[-rc.N]) instead of a new version"
+        type: string
+        default: ""
+      skip_tests:
+        description: "Publish without running the CI suite first"
+        type: boolean
+        default: false
+  workflow_call:
+    inputs:
+      bump:
+        description: "Release kind: patch|minor|major|rc (as for workflow_dispatch)"
+        type: string
+        default: patch
+      prerelease:
+        description: "With patch|minor|major: release the next release candidate (-rc.N) instead"
+        type: boolean
+        default: false
+      tag:
+        description: "Optional: release this existing tag again instead of a new version"
         type: string
         default: ""
       skip_tests:
@@ -92,7 +113,9 @@ jobs:
           BUMP: ${{ inputs.bump }}
           PRERELEASE: ${{ inputs.prerelease }}
         run: |
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ -z "$INPUT_TAG" ]; then
+          # Anything but a tag push (a manual run, or the weekly release calling
+          # this workflow from its schedule) without input `tag` is a new release.
+          if [ "$GITHUB_EVENT_NAME" != push ] && [ -z "$INPUT_TAG" ]; then
             # New release: next version from the tags, on the main commit.
             if [ "$GITHUB_REF" != refs/heads/main ]; then
               echo "::error::new app releases are cut from main (run the workflow on main, not ${GITHUB_REF})"
@@ -124,7 +147,7 @@ jobs:
             create_tag=false
           fi
           skip=false
-          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+          if [ "$GITHUB_EVENT_NAME" != push ]; then
             [ "$INPUT_SKIP" = true ] && skip=true
           elif git tag -l --format='%(contents)' "$tag" | grep -qiF '[skip tests]'; then
             skip=true
