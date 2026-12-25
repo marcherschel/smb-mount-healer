@@ -11,7 +11,7 @@ require (
 	github.com/onsi/gomega v1.47.4
 	github.com/prometheus/client_golang v1.25.0
 	github.com/prometheus/client_model v0.6.3
-	github.com/prometheus/common v0.74.0
+	github.com/prometheus/common v0.75.0
 	go.uber.org/goleak v1.3.0
 	golang.org/x/sys v0.51.0
 	k8s.io/api v0.37.4
