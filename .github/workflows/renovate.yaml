@@ -7,8 +7,12 @@ name: Renovate Dependency Updates
 
 on:
   workflow_dispatch:
+  # Hourly: when a PR is already green, Renovate merges it itself, and it
+  # merges at most two per run (one, then a single restart of the repository
+  # job). Otherwise PRs that GitHub auto-merge does not cover would merge at
+  # two per day. Most runs find nothing to do and take well under a minute.
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
