@@ -7,8 +7,10 @@ name: Renovate Dependency Updates
 
 on:
   workflow_dispatch:
+  # Hourly, so new updates get their PR (and with it GitHub auto-merge) soon.
+  # Most runs find nothing to do and take well under a minute.
   schedule:
-    - cron: "0 3 * * *"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -36,3 +38,26 @@ jobs:
         env:
           RENOVATE_TOKEN: ${{ steps.octo-sts.outputs.token }}
           RENOVATE_REPOSITORIES: ${{ github.repository }}
+
+      # A PR that is already green when Renovate gets to it is merged by
+      # Renovate itself, and Renovate merges at most two per run (one, then a
+      # single restart of the repository job). Hand every open Renovate PR to
+      # GitHub auto-merge instead: GitHub merges each one as soon as the
+      # required checks of the main ruleset pass, however many there are. A
+      # PR with failing checks keeps waiting until a fix turns it green.
+      # gh merges a PR that is already mergeable right away. Merges with this
+      # (non-GITHUB_TOKEN) token trigger the push CI run on main as usual.
+      - name: GitHub auto-merge for all Renovate PRs
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ steps.octo-sts.outputs.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          prs=$(gh pr list --repo "$REPO" --state open --author app/octo-sts --limit 200 \
+            --json number,headRefName,autoMergeRequest,isDraft \
+            --jq '.[] | select((.headRefName | startswith("renovate/")) and .autoMergeRequest == null and (.isDraft | not)) | .number')
+          for pr in $prs; do
+            gh pr merge "$pr" --repo "$REPO" --auto --squash ||
+              echo "::warning::could not enable auto-merge on #${pr}"
+          done
+          echo "auto-merge requested for: ${prs:-none}"
