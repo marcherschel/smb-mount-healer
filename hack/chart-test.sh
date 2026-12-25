@@ -8,7 +8,8 @@
 #
 # Environment:
 #   HELM         helm binary (default: helm)
-#   KUBECONFORM  kubeconform command (default: the pinned image via docker)
+#   KUBECONFORM  kubeconform command (default: the pinned image via docker,
+#                caching downloaded schemas in a named docker volume)
 #   KUBE_VERSION Kubernetes version for rendering and schemas
 #                (default: KUBERNETES_VERSION from versions.env)
 set -euo pipefail
@@ -24,7 +25,14 @@ KUBE_VERSION=${KUBE_VERSION#v}
 # https://github.com/yannh/kubeconform/pkgs/container/kubeconform
 # renovate: datasource=docker depName=ghcr.io/yannh/kubeconform
 KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
-KUBECONFORM=${KUBECONFORM:-docker run --rm -i $KUBECONFORM_IMAGE}
+# Schemas are fetched from raw.githubusercontent.com, which rate-limits
+# unauthenticated clients. Each kubeconform run is a fresh container, so
+# without a shared cache every values file re-downloads every schema (~80
+# fetches per run). A named volume (not a bind mount: in CI the docker
+# socket belongs to the host, which cannot see this job container's paths)
+# keeps the schemas so each one is downloaded once.
+KUBECONFORM_CACHE_VOLUME=smb-mount-healer-kubeconform-schemas
+KUBECONFORM=${KUBECONFORM:-docker run --rm -i -v $KUBECONFORM_CACHE_VOLUME:/schema-cache $KUBECONFORM_IMAGE -cache /schema-cache}
 PODMONITOR_API=monitoring.coreos.com/v1/PodMonitor
 PROMETHEUSRULE_API=monitoring.coreos.com/v1/PrometheusRule
 # promtool validates the alerting rules (monitoring/alerts, rendered PrometheusRule).
@@ -85,12 +93,28 @@ cmd_lint() {
 # The published Kubernetes JSON schemas have no CustomResourceDefinition
 # schema, so CRDs are skipped here; the "CRDs match config/crd/bases"
 # assertion below covers them (and envtest installs config/crd/bases).
-kubeconform() { # kubeconform <file>
+kubeconform_once() { # kubeconform_once <file>
   # shellcheck disable=SC2086
   $KUBECONFORM -strict -summary -kubernetes-version "$KUBE_VERSION" -skip CustomResourceDefinition \
     -schema-location default \
     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
     - <"$1"
+}
+# Retries only schema download failures (rate limits, network blips); a
+# resource that fails validation fails at once. Schemas fetched by an
+# earlier attempt are served from the cache.
+kubeconform() { # kubeconform <file>
+  local attempt out rc
+  for attempt in 1 2 3; do
+    rc=0
+    out=$(kubeconform_once "$1" 2>&1) || rc=$?
+    if [ "$rc" -eq 0 ] || ! grep -q 'failed downloading schema' <<<"$out" || [ "$attempt" -eq 3 ]; then
+      echo "$out"
+      return "$rc"
+    fi
+    echo "kubeconform: schema download failed (attempt $attempt/3), retrying in $((attempt * 15))s" >&2
+    sleep $((attempt * 15))
+  done
 }
 
 # sel <file> <kind> <yq expr on the selected object>
