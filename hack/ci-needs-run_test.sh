@@ -57,6 +57,7 @@ check lint hack/chart-test.sh
 check lint hack/check-dashboard-metrics.sh
 check lint hack/sync-chart.sh
 check lint hack/ci-needs-run_test.sh
+check lint hack/release-plan_test.sh
 check lint tools.env,docs/development.md
 
 # none: docs, media, other workflows, CI image, devcontainer, release-only files.
@@ -68,6 +69,7 @@ check none .github/workflows/renovate.yaml
 check none .github/workflows/scorecard.yaml
 check none .github/workflows/codeql.yaml
 check none .github/workflows/release-app.yaml
+check none .github/workflows/release-weekly.yaml
 check none .github/chainguard/renovate.sts.yaml
 check none .github/ci-image/Dockerfile
 check none .github/ci-image/build.sh
@@ -77,6 +79,7 @@ check none Dockerfile
 check none hack/dist-app.sh
 check none hack/next-version.sh
 check none hack/stamp-chart.sh
+check none hack/release-plan.sh
 check none LICENSE
 check none .gitignore
 check none renovate.json

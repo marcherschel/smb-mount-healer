@@ -29,6 +29,9 @@ name: release-chart
 # to GHCR, the published package is reused (after checking it matches the tag)
 # instead of being pushed again, and the remaining steps run on it. Run it on main or on that chart-v* tag:
 # the signatures name that ref, and SECURITY.md accepts only those.
+# release-weekly.yaml calls this workflow (workflow_call, input `bump`) after
+# the app stage of the automatic weekly release; the signatures still name
+# this file.
 
 on:
   workflow_dispatch:
@@ -44,6 +47,20 @@ on:
         default: false
       tag:
         description: "Optional: release this existing chart tag again (chart-vA.B.C[-rc.N]) instead of a new version"
+        type: string
+        default: ""
+  workflow_call:
+    inputs:
+      bump:
+        description: "Release kind: patch|minor|major|rc (as for workflow_dispatch)"
+        type: string
+        default: patch
+      prerelease:
+        description: "With patch|minor|major: release the next release candidate (-rc.N) instead"
+        type: boolean
+        default: false
+      tag:
+        description: "Optional: release this existing tag again instead of a new version"
         type: string
         default: ""
 

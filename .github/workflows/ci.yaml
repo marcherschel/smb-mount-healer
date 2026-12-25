@@ -124,6 +124,9 @@ jobs:
       - name: CI suite selection (hack/ci-needs-run.sh)
         run: hack/ci-needs-run_test.sh
 
+      - name: Weekly release plan (hack/release-plan.sh)
+        run: hack/release-plan_test.sh
+
       - name: go mod tidy check
         run: make tidy-check
 
