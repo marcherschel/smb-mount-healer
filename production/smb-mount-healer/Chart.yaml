@@ -10,7 +10,7 @@ name: smb-mount-healer
 # Renovate keeps `appVersion` and the image tag on the latest app release.
 # Add artifacthub.io/changes entries with your change; entries an earlier
 # release already listed are dropped at release time.
-version: 0.0.0-dev
+version: 0.3.0
 appVersion: "0.3.0"
 kubeVersion: ">=1.31.0-0"
 description: "Kubernetes operator that detects and heals broken SMB/CIFS CSI mounts (csi-driver-smb): per-node worker probes, leader-elected control plane remediation with dry-run mode, and quarantine of data written to dead mounts."
@@ -57,7 +57,7 @@ annotations:
       url: https://raw.githubusercontent.com/marcherschel/smb-mount-healer/main/docs/demo/grafana-dashboard.png
   artifacthub.io/changes: |
     - kind: added
-      description: "Per-workload opt-out: the CRDs accept the remediation outcome skipped_excluded, for Deployments/StatefulSets annotated smbhealer.herschel.io/exclude=true (needs an app release that supports it)."
+      description: 'Per-workload opt-out: the CRDs accept the remediation outcome skipped_excluded, for Deployments/StatefulSets annotated smbhealer.herschel.io/exclude=true (needs an app release that supports it).'
     - kind: added
       description: Chart signature verification documented (cosign verify, Flux chart.spec.verify in the quick start); releases ship a signed SHA256SUMS (Sigstore bundle) and the chart package's provenance.
     - kind: added
@@ -65,9 +65,7 @@ annotations:
     - kind: changed
       description: Licensed under Apache-2.0 (was GPL-2.0-only).
     - kind: changed
-      description: Default image ghcr.io/marcherschel/smb-mount-healer:0.1.1, signed with cosign and attested.
-    - kind: changed
-      description: The README installs without dry run from day one; dry run stays optional for trying it out.
+      description: Default image ghcr.io/marcherschel/smb-mount-healer:0.3.0.
   artifacthub.io/crds: |
     - kind: SmbMount
       version: v1alpha1
