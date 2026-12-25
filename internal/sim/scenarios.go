@@ -402,6 +402,8 @@ func Scenarios() []Scenario {
 			},
 		},
 		s17QuarantineLifecycle(),
+		s19ExcludedCotenant(),
+		s19bExcludedDuringPlanning(),
 		{
 			Name: "x01-two-node-scope-contention", Max: 40 * time.Minute,
 			Opts: Options{Nodes: []string{"n1", "n2"}},
@@ -510,6 +512,54 @@ func hungServerScript(w *World) {
 
 func s13Script(w *World) {
 	w.After(10*time.Second, "delete the samba pod (comes back with a new IP)", func() { w.Samba.NewIP(SambaServer) })
+}
+
+// s19ExcludedCotenant: cotenant-a opted out and keeps the volume mounted, so
+// nothing is remediated (and nothing retried) until the annotation is removed.
+func s19ExcludedCotenant() Scenario {
+	excluded := map[string]string{"reason": string(v1alpha1.SuppressionExcluded)}
+	return Scenario{
+		Name: "s19-excluded-cotenant", Max: 40 * time.Minute,
+		Setup: func(w *World) { fixtures(w, fxCotenants) },
+		Script: func(w *World) {
+			w.After(5*time.Second, "annotate cotenant-a exclude=true", func() { w.Workload("cotenant-a").SetExcluded(true) })
+			injectWrongFSType(w, "library", "cotenant-b")
+			w.After(20*time.Minute, "remove the annotation from cotenant-a", func() {
+				w.Expectf(w.metricValue(metrics.RemediationsStartedTotal, nil) == 0, "no remediation while cotenant-a is excluded")
+				w.Expectf(w.metricValue(metrics.RemediationSuppressedTotal, excluded) == 1, "the exclusion is counted once")
+				w.Workload("cotenant-a").SetExcluded(false)
+			})
+		},
+		Expect: []string{"Workload:healed"},
+		Check: func(w *World) []string {
+			return append(traceHas(w, "Warning/RemediationExcluded"), exactly(w, metrics.RemediationSuppressedTotal, nil, 1)...)
+		},
+	}
+}
+
+// s19bExcludedDuringPlanning: the annotation arrives after the trigger. The
+// episode ends before anything is scaled, is not repeated, and does not back
+// off the remediation that follows once the annotation is gone.
+func s19bExcludedDuringPlanning() Scenario {
+	return Scenario{
+		Name: "s19b-excluded-during-planning", Max: 40 * time.Minute,
+		Setup: func(w *World) { fixtures(w, fxCotenants) },
+		Script: func(w *World) {
+			injectWrongFSType(w, "library", "cotenant-b")
+			w.OnStage(v1alpha1.StagePlanning, "annotate cotenant-a exclude=true", func() {
+				w.Workload("cotenant-a").SetExcluded(true)
+				w.After(2*time.Minute, "remove the annotation from cotenant-a", func() {
+					w.Expectf(w.metricValue(metrics.WorkloadActionsTotal, nil) == 0, "nothing was scaled or restarted")
+					w.Expectf(w.metricValue(metrics.RemediationsStartedTotal, nil) == 1, "the skipped episode is not repeated")
+					w.Workload("cotenant-a").SetExcluded(false)
+				})
+			})
+		},
+		Expect: []string{"Workload:skipped_excluded", "Workload:healed"},
+		Check: func(w *World) []string {
+			return exactly(w, metrics.RemediationSuppressedTotal, map[string]string{"reason": "backoff"}, 0)
+		},
+	}
 }
 
 func s17QuarantineLifecycle() Scenario {

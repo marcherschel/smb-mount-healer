@@ -159,7 +159,10 @@ func (k *ClientCluster) Workload(ctx context.Context, ref v1alpha1.WorkloadRef) 
 	if spec != nil {
 		replicas = *spec
 	}
-	return WorkloadState{Exists: true, Replicas: replicas, ReadyReplicas: ready}, nil
+	return WorkloadState{
+		Exists: true, Replicas: replicas, ReadyReplicas: ready,
+		Excluded: obj.GetAnnotations()[v1alpha1.AnnotationExclude] == "true",
+	}, nil
 }
 
 // Scale sets spec.replicas through the scale subresource; a no-op if it

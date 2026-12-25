@@ -87,8 +87,16 @@ All state lives in custom resources, so you can follow every step with
 ## When not to use this
 
 The healer drains a node by scaling the **whole** owning Deployment or
-StatefulSet to 0, not just its pods on the broken node, and there is no
-per-workload opt-out. Think twice if your SMB volumes are used by:
+StatefulSet to 0, not just its pods on the broken node. Opt out workloads
+where that costs more than the broken mount:
+
+```sh
+kubectl annotate deployment <name> smbhealer.herschel.io/exclude=true   # or statefulset
+```
+
+The healer never scales an excluded workload. A broken volume it uses is only
+reported, also for the other workloads that share it on that node
+([details](docs/failure-modes.md#opting-a-workload-out)). Consider it for:
 
 - **RWX workloads spread across many nodes**: one node's broken mount takes
   every replica, on every node, down for the episode.
@@ -97,7 +105,7 @@ per-workload opt-out. Think twice if your SMB volumes are used by:
 - **StatefulSets with strict quorum** (etcd, ZooKeeper, Kafka, …): the whole
   ensemble goes down, not one member.
 - **Jobs, DaemonSets or bare pods**: the healer can't scale them, so they keep
-  the broken volume pinned.
+  the broken volume pinned (nothing to annotate; they are never touched).
 
 It also can't fix what a remount doesn't fix, such as expired credentials or
 a server that stays down. Details, and what the healer does for each kind of

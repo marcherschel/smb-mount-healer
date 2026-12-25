@@ -48,7 +48,8 @@ CIFS server can never block the main process.
    (`Healthy` -> `Suspect` -> `Broken`, with rechecks) filters out blips.
 2. The **control plane** watches `SmbMount`s. A `Broken` mount (or leftover
    data on a dead orphan path) creates an `SmbMountRemediation` for that node,
-   unless backoff or a conflicting remediation suppresses it.
+   unless backoff, a conflicting remediation or an
+   [excluded workload](failure-modes.md#opting-a-workload-out) suppresses it.
 3. The remediation walks its state machine ([state-machine.md](state-machine.md)):
    plan the scope (owners of the broken pods, sibling PVs, co-tenants of the
    same share), scale those Deployments/StatefulSets to 0, force-unmount dead

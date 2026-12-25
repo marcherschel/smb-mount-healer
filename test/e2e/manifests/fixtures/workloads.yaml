@@ -7,7 +7,7 @@
 #   deploy-single  Deployment  config-a                  S4, S12*
 #   sts-single     StatefulSet config-b                  S5
 #   two-vol        Deployment  config-c + dl             S11 (transmission shape)
-#   cotenant-a/b   Deployment  library (shared RWX)    S9, S10, S15
+#   cotenant-a/b   Deployment  library (shared RWX)    S9, S10, S15, S19
 #   landmine-app   Deployment  landmine, replicas 0      S8 (PV known, never staged by kubelet)
 ---
 apiVersion: apps/v1

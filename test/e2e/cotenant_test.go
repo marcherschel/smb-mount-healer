@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/onsi/gomega"
+	"k8s.io/apimachinery/pkg/api/meta"
 
 	"github.com/marcherschel/smb-mount-healer/api/v1alpha1"
 	"github.com/marcherschel/smb-mount-healer/internal/metrics"
@@ -139,4 +140,52 @@ func TestS15UnownedCoTenant(t *testing.T) {
 	// the baseline wait; it must not take the replicas of the fixtures down
 	// for good.
 	f.DeleteBarePod(bare.Name)
+}
+
+// TestS19ExcludedCoTenant: S9 with cotenant-a opted out
+// (smbhealer.herschel.io/exclude=true). It keeps the volume staged, so the
+// healer scales nothing and reports the mount instead (condition, Event,
+// metric). Removing the annotation lets the next episode heal both.
+func TestS19ExcludedCoTenant(t *testing.T) {
+	f := framework.New(t)
+	g := f.G
+	f.WaitBaseline()
+	rec := f.RecordSmbMounts()
+	cp0 := f.Metrics(metrics.ComponentControlPlane)
+	pv := framework.PV("library")
+	smbm := v1alpha1.SmbMountName(f.AgentNode, pv)
+
+	f.Fixtures.Exclude("cotenant-a")
+	before := f.Fixtures.Pods("cotenant-a")
+	g.Expect(before).To(gomega.HaveLen(1))
+	at := injectWrongFSType(f, pv, "cotenant-b", "")
+
+	g.Eventually(func(g gomega.Gomega) {
+		m := f.SmbMount(f.AgentNode, pv)
+		g.Expect(m).NotTo(gomega.BeNil())
+		c := meta.FindStatusCondition(m.Status.Conditions, v1alpha1.ConditionRemediationSuppressed)
+		g.Expect(c).NotTo(gomega.BeNil())
+		g.Expect(string(c.Status) + "/" + c.Reason).To(gomega.Equal("True/" + string(v1alpha1.SuppressionExcluded)))
+		g.Expect(c.Message).To(gomega.ContainSubstring("cotenant-a"))
+		g.Expect(f.EventReasons("SmbMount", smbm, at)).To(gomega.ContainElement("Warning/RemediationExcluded"))
+	}).WithTimeout(framework.RemediationTimeout).Should(gomega.Succeed(), "the exclusion is reported on %s", smbm)
+
+	// Suppressed findings are re-evaluated at least every 30s.
+	g.Consistently(func(g gomega.Gomega) {
+		g.Expect(f.NewRemediations()).To(gomega.BeEmpty())
+		after := f.Fixtures.Pods("cotenant-a")
+		g.Expect(after).To(gomega.HaveLen(1))
+		g.Expect(after[0].UID).To(gomega.Equal(before[0].UID), "cotenant-a's pod was replaced")
+	}).WithTimeout(45 * time.Second).WithPolling(3 * time.Second).Should(gomega.Succeed())
+	cp := framework.Delta(cp0, f.Metrics(metrics.ComponentControlPlane))
+	g.Expect(cp.Get(metrics.RemediationSuppressedTotal, metrics.LabelReason, string(v1alpha1.SuppressionExcluded))).To(gomega.Equal(1.0))
+	g.Expect(cp.Get(metrics.WorkloadActionsTotal)).To(gomega.BeZero(), "workload actions:\n%s", cp.After.Series(metrics.WorkloadActionsTotal))
+
+	f.Fixtures.Include("cotenant-a")
+	r := f.WaitRemediation(v1alpha1.OutcomeHealed)
+	checkHealed(f, rec, r, healExpect{
+		Type: v1alpha1.RemediationTypeWorkload, Trace: workloadPath,
+		Workloads: []string{"cotenant-a", "cotenant-b"}, PVs: []string{pv}, BrokenPVs: []string{pv},
+	}, at)
+	g.Expect(onlyRemediation(f).Name).To(gomega.Equal(r.Name))
 }

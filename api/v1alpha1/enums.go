@@ -88,15 +88,18 @@ const (
 func (s Stage) Terminal() bool { return s == StageDone }
 
 // Outcome is the terminal result of a remediation.
-// +kubebuilder:validation:Enum=healed;verify_failed;skipped_no_owner;rolled_back;dry_run;failed
+// +kubebuilder:validation:Enum=healed;verify_failed;skipped_no_owner;skipped_excluded;rolled_back;dry_run;failed
 type Outcome string
 
 const (
 	OutcomeHealed         Outcome = "healed"
 	OutcomeVerifyFailed   Outcome = "verify_failed"
 	OutcomeSkippedNoOwner Outcome = "skipped_no_owner"
-	OutcomeRolledBack     Outcome = "rolled_back"
-	OutcomeDryRun         Outcome = "dry_run"
+	// OutcomeSkippedExcluded: planning found a workload with AnnotationExclude
+	// that keeps the volume mounted; nothing was scaled.
+	OutcomeSkippedExcluded Outcome = "skipped_excluded"
+	OutcomeRolledBack      Outcome = "rolled_back"
+	OutcomeDryRun          Outcome = "dry_run"
 	// OutcomeFailed: a host task failed or an unrecoverable error ended the episode.
 	OutcomeFailed Outcome = "failed"
 )
@@ -186,13 +189,15 @@ const (
 
 // SuppressionReason is why the control plane did not start a remediation.
 // Used as the RemediationSuppressed condition reason and metric label.
-// +kubebuilder:validation:Enum=backoff;scope_conflict;active_remediation
+// +kubebuilder:validation:Enum=backoff;scope_conflict;active_remediation;excluded
 type SuppressionReason string
 
 const (
 	SuppressionBackoff           SuppressionReason = "backoff"
 	SuppressionScopeConflict     SuppressionReason = "scope_conflict"
 	SuppressionActiveRemediation SuppressionReason = "active_remediation"
+	// SuppressionExcluded: a workload with AnnotationExclude keeps the volume mounted.
+	SuppressionExcluded SuppressionReason = "excluded"
 )
 
 // WorkloadKind is a scalable workload kind the healer may touch.

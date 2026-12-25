@@ -97,21 +97,27 @@ func (e *Engine) observe(ctx context.Context, r *v1alpha1.SmbMountRemediation) (
 		})
 	}
 
-	refs := map[string]v1alpha1.WorkloadRef{}
+	refs := podOwners(obs.Pods)
 	if r.Status.Scope != nil {
 		for _, w := range r.Status.Scope.Workloads {
 			refs[w.String()] = w.WorkloadRef
-		}
-	}
-	for _, p := range obs.Pods {
-		if p.Owner != nil {
-			refs[p.Owner.String()] = *p.Owner
 		}
 	}
 	if obs.Workloads, err = e.workloads(ctx, refs); err != nil {
 		return obs, err
 	}
 	return obs, nil
+}
+
+// podOwners returns the distinct owners of pods, by WorkloadRef.String().
+func podOwners(pods []remediation.PodObservation) map[string]v1alpha1.WorkloadRef {
+	refs := map[string]v1alpha1.WorkloadRef{}
+	for _, p := range pods {
+		if p.Owner != nil {
+			refs[p.Owner.String()] = *p.Owner
+		}
+	}
+	return refs
 }
 
 func owned(t *v1alpha1.SmbHostTask, r *v1alpha1.SmbMountRemediation) bool {
@@ -162,7 +168,9 @@ func (e *Engine) workloads(ctx context.Context, refs map[string]v1alpha1.Workloa
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, remediation.WorkloadObservation{Ref: ref, Exists: st.Exists, Replicas: st.Replicas, ReadyReplicas: st.ReadyReplicas})
+		out = append(out, remediation.WorkloadObservation{
+			Ref: ref, Exists: st.Exists, Replicas: st.Replicas, ReadyReplicas: st.ReadyReplicas, Excluded: st.Excluded,
+		})
 	}
 	return out, nil
 }

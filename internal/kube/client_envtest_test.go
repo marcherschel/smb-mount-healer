@@ -144,6 +144,17 @@ func TestScaleSubresource(t *testing.T) {
 		g.Expect(st.Replicas).To(Equal(tc.orig))
 	}
 
+	// Only the value "true" opts a workload out.
+	ref := v1.WorkloadRef{Kind: v1.WorkloadKindDeployment, Namespace: ns, Name: "web"}
+	for value, want := range map[string]bool{"true": true, "false": false, "": false} {
+		g.Expect(k8s.Get(ctx, client.ObjectKeyFromObject(d), d)).To(Succeed())
+		d.Annotations = map[string]string{v1.AnnotationExclude: value}
+		g.Expect(k8s.Update(ctx, d)).To(Succeed())
+		st, err := kc.Workload(ctx, ref)
+		g.Expect(err).NotTo(HaveOccurred())
+		g.Expect(st.Excluded).To(Equal(want), "%s=%q", v1.AnnotationExclude, value)
+	}
+
 	// The object's spec.replicas reflects the scale subresource writes.
 	var got appsv1.StatefulSet
 	g.Expect(k8s.Get(ctx, client.ObjectKeyFromObject(s), &got)).To(Succeed())

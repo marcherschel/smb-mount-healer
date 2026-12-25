@@ -90,6 +90,9 @@ func TestSuppressionCondition(t *testing.T) {
 	if c.Status != metav1.ConditionTrue || c.Reason != "backoff" {
 		t.Fatalf("%+v", c)
 	}
+	if c := suppressionCondition(nil, v1alpha1.SuppressionExcluded, true); c.Reason != "excluded" || c.Message == "remediation suppressed" {
+		t.Fatalf("%+v", c)
+	}
 	if c := suppressionCondition(c, "", false); c == nil || c.Status != metav1.ConditionFalse {
 		t.Fatalf("a cleared suppression turns False: %+v", c)
 	}
