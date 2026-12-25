@@ -90,7 +90,8 @@ func (m *machine) desiredMirror(sm *v1alpha1.SmbMount) (command.PatchSmbMountRem
 		deg := metav1.ConditionFalse
 		switch m.st.Outcome {
 		case v1alpha1.OutcomeHealed, v1alpha1.OutcomeDryRun, "":
-		case v1alpha1.OutcomeVerifyFailed, v1alpha1.OutcomeSkippedNoOwner, v1alpha1.OutcomeRolledBack, v1alpha1.OutcomeFailed:
+		case v1alpha1.OutcomeVerifyFailed, v1alpha1.OutcomeSkippedNoOwner, v1alpha1.OutcomeSkippedExcluded,
+			v1alpha1.OutcomeRolledBack, v1alpha1.OutcomeFailed:
 			deg = metav1.ConditionTrue
 		}
 		reason := string(m.st.Outcome)

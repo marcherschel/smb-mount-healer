@@ -55,6 +55,7 @@ See also [failure-modes.md](../failure-modes.md): [pinned volumes](../failure-mo
 
 - **Stop a running episode**: `kubectl annotate smbr <name> smbhealer.herschel.io/abort=true` sends it to `rolling_back`, which scales every workload in scope back to its original replicas. Deleting the `smbr` does the same through its finalizer.
 - **Pinning pods**: scale every workload that uses the PV on that node to 0 at once (or delete the ownerless pods), wait until the globalmount directory under `/var/lib/kubelet/plugins/kubernetes.io/csi/smb.csi.k8s.io/<hash>/` is gone, then scale back up. The next episode then heals.
+- **Workload that must not cycle**: `kubectl annotate deployment <name> smbhealer.herschel.io/exclude=true` keeps the healer from scaling it. Volumes it shares are then [no longer healed on that node](../failure-modes.md#opting-a-workload-out).
 - **Drift correction**: add `driftDetection.ignore: [{paths: ["/spec/replicas"]}]` to the HelmRelease.
 - **Shadow data**: `kubectl get smbq`, then merge the folder under `/var/lib/kubelet/smb-mount-healer-quarantine/` back into the share (see `SmbMountHealerShadowDataPending`).
 - **SMB server down**: check the file server or the storage provider's status page. Backoff (`BACKOFF_BASE` 5m, doubling up to `BACKOFF_MAX` 1h) slows the loop down; it stops by itself once the share is reachable again.

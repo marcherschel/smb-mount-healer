@@ -222,7 +222,7 @@ Eventually 2m/2s, Consistently 30s/2s) and registers `WaitBaseline` with
 trace): they are the backoff history, and back-to-back scenarios on the same
 PV would otherwise be suppressed by backoff.
 
-**WRONG_FSTYPE injection** (S4, S5, S9-S12b, S15, S16; `injectWrongFSType` in
+**WRONG_FSTYPE injection** (S4, S5, S9-S12b, S15, S16, S19; `injectWrongFSType` in
 `helpers_test.go`): a bare "pinner" pod keeps the PV in use while the
 globalmount is detached and the workload pod recreated, and is deleted as
 soon as the replacement pod got the bare directory (well within
@@ -254,3 +254,4 @@ breaks.
 | S16 | Dry run | control plane `--dry-run` (patch the Deployment) + S4 | `dryrun_test.go` |
 | S17 | Quarantine lifecycle | after S6: chaos edits under `framework.QuarantineRoot` | `quarantine_test.go` |
 | S18 | Expired or rotated credentials | `Samba.SetPassword` (the Secret keeps the old one), then `Samba.DropSessions()`; restored after the second `verify_failed` episode | `credentials_test.go` |
+| S19 | Excluded co-tenant | `Exclude(cotenant-a)` + S9, then `Include(cotenant-a)` | `cotenant_test.go` |

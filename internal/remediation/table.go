@@ -14,6 +14,7 @@ const (
 	ReasonProbeCompleted       = "probe_completed"
 	ReasonProbeTimeout         = "probe_timeout"
 	ReasonNoOwner              = "no_owner"
+	ReasonExcluded             = "excluded"
 	ReasonNothingToSweep       = "nothing_to_sweep"
 	ReasonDrained              = "drained"
 	ReasonScaleDownTimeout     = "scale_down_timeout"
@@ -94,6 +95,9 @@ var rules = []Rule{
 	{Machine: v1alpha1.RemediationTypeWorkload, From: []v1alpha1.Stage{v1alpha1.StagePlanning}, To: v1alpha1.StageFinalizing,
 		Reasons: []string{ReasonNoOwner},
 		Guard:   "re-planned scope has no Deployment/StatefulSet (outcome `skipped_no_owner`)"},
+	{Machine: v1alpha1.RemediationTypeWorkload, From: []v1alpha1.Stage{v1alpha1.StagePlanning}, To: v1alpha1.StageFinalizing,
+		Reasons: []string{ReasonExcluded},
+		Guard:   "a workload annotated `smbhealer.herschel.io/exclude=true` owns a broken pod or is a co-tenant (outcome `skipped_excluded`; a no-op that does not count towards backoff). Normally the trigger already suppresses this (reason `excluded`); the rule covers what only the fresh probe shows"},
 	{Machine: v1alpha1.RemediationTypeWorkload, From: []v1alpha1.Stage{v1alpha1.StagePlanning}, To: v1alpha1.StagePending,
 		Reasons: []string{ReasonScopeConflict},
 		Guard:   "re-planned scope overlaps an older active remediation (tie-break: creation time, name)",
@@ -101,7 +105,7 @@ var rules = []Rule{
 	{Machine: v1alpha1.RemediationTypeWorkload, From: []v1alpha1.Stage{v1alpha1.StageDraining}, To: v1alpha1.StageReleasingMounts,
 		Reasons: []string{ReasonDrained, ReasonScaleDownTimeout, ReasonDryRun},
 		Guard:   "every drain pod gone and no pod on the node uses a co-tenant PV, or `SCALE_DOWN_WAIT` (Warning `DrainTimeout`), or dry run",
-		Actions: "`Scale(0)` (`scale_down`, then `scale_reassert` once observed at 0); add newly appearing owned co-tenant pods/workloads to scope; a scoped PV whose globalmount is not healthy joins `scope.cotenantPVs` (the set only grows)"},
+		Actions: "`Scale(0)` (`scale_down`, then `scale_reassert` once observed at 0); add newly appearing owned co-tenant pods/workloads to scope (never an excluded workload); a scoped PV whose globalmount is not healthy joins `scope.cotenantPVs` (the set only grows)"},
 	{Machine: v1alpha1.RemediationTypeWorkload, From: []v1alpha1.Stage{v1alpha1.StageReleasingMounts}, To: v1alpha1.StageAwaitingUnstage,
 		Reasons: []string{ReasonHostTaskCompleted, ReasonNothingToDo, ReasonDryRun},
 		Guard:   "host task Succeeded/Failed (failures are best effort), no mounted drain-pod path, or dry run (task exists)",

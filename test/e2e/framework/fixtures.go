@@ -173,6 +173,28 @@ func (x *Fixtures) Replicas(workload string) (spec, ready int32, err error) {
 	return deref(d.Spec.Replicas), d.Status.ReadyReplicas, nil
 }
 
+// Exclude sets the opt-out annotation on a fixture Deployment, and registers
+// Include as a cleanup.
+func (x *Fixtures) Exclude(workload string) {
+	x.f.T.Helper()
+	x.annotateExclude(workload, `"true"`)
+	x.f.T.Cleanup(func() { x.Include(workload) })
+}
+
+// Include removes the opt-out annotation again (idempotent).
+func (x *Fixtures) Include(workload string) {
+	x.f.T.Helper()
+	x.annotateExclude(workload, "null")
+}
+
+func (x *Fixtures) annotateExclude(workload, value string) {
+	x.f.T.Helper()
+	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%s}}}`, v1alpha1.AnnotationExclude, value)
+	_, err := x.f.Kube.AppsV1().Deployments(FixturesNamespace).Patch(x.f.Ctx, x.Workload(workload).Name,
+		types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+	x.f.G.Expect(err).NotTo(gomega.HaveOccurred())
+}
+
 // EnableFighter makes flux-fighter keep target (e.g. "deployment/cotenant-a")
 // at replicas, and registers DisableFighter as a cleanup.
 func (x *Fixtures) EnableFighter(target string, replicas int32) {

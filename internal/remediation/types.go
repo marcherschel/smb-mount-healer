@@ -32,6 +32,7 @@ type WorkloadObservation struct {
 	Exists        bool
 	Replicas      int32 // spec.replicas (via scale)
 	ReadyReplicas int32
+	Excluded      bool // annotation v1alpha1.AnnotationExclude: never scale it
 }
 
 // PodObservation is a pod on the remediation's node that uses an smb PV.
@@ -93,10 +94,13 @@ type TriggerInput struct {
 	SmbMounts    []v1alpha1.SmbMount            // the node's SmbMounts
 	Remediations []v1alpha1.SmbMountRemediation // all remediations (history + active, all nodes)
 	Pods         []PodObservation               // pods on the node
+	Workloads    []WorkloadObservation          // owners of Pods
 }
 
 // TriggerDecision says whether to create a remediation, and which SmbMounts were suppressed and why.
 type TriggerDecision struct {
 	Create     *v1alpha1.SmbMountRemediation // nil: nothing to do
 	Suppressed map[string]SuppressionReason  // SmbMount name -> reason
+	// Excluded names the opted-out workloads behind every SuppressionExcluded.
+	Excluded map[string][]string
 }

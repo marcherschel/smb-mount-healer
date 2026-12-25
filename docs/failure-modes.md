@@ -26,7 +26,7 @@ it must probe ok for `SLOW_RECOVERY_WINDOW` (2m) to count as recovered, so a
 mount that keeps flapping is still confirmed.
 
 **Outcomes** of an `SmbMountRemediation`: `healed`, `verify_failed`,
-`skipped_no_owner`, `rolled_back`, `failed`, `dry_run`. The stages are
+`skipped_no_owner`, `skipped_excluded`, `rolled_back`, `failed`, `dry_run`. The stages are
 specified in [state-machine.md](state-machine.md).
 
 **Retries.** An episode never retries itself. A mount that is still broken
@@ -50,6 +50,7 @@ back after `EPISODE_MAX_DURATION` (30m).
 | [Partial outage: several nodes at once](#partial-outage-several-nodes-at-once) | one trigger per node | one episode per scope at a time | sim `x01-two-node-scope-contention` |
 | [Leftover data on a dead or orphaned path](#leftover-data-on-a-dead-or-orphaned-path) | `globalmount_not_empty`, `orphan_*` | Sweep: quarantined, nothing scaled | e2e S6, S7, S8 |
 | [A pod the healer can't scale pins the volume](#a-pod-the-healer-cant-scale-pins-the-volume) | `unstage_timeout`, `UnstagePinned` | `verify_failed` until a human acts | e2e S15 |
+| [An excluded workload uses the volume](#an-excluded-workload-uses-the-volume) | `RemediationSuppressed` (reason `excluded`) | not remediated until a human acts | e2e S19, sim `s19`, `s19b` |
 | [Something scales the workload back up](#something-scales-the-workload-back-up) | `scale_reassert`, `scale_down_timeout` | `healed` once it stops | e2e S10 |
 | [The healer itself crashes](#the-healer-itself-crashes) | – | episode resumes | e2e S12, S12a, S12b; sim `cp-crash-*`, `x02-leader-change` |
 
@@ -243,6 +244,29 @@ each differently:
   Deployment/StatefulSet.
 - **Tested by:** e2e `TestS15UnownedCoTenant`.
 
+### An excluded workload uses the volume
+
+- **Symptom:** a Deployment/StatefulSet annotated
+  `smbhealer.herschel.io/exclude=true` owns a broken pod, or shares a broken
+  volume on the node (a co-tenant).
+- **Does:** starts no episode for that volume, because the excluded pods would
+  keep it mounted and the others would be drained for nothing. The `SmbMount`
+  stays `Broken` with the condition `RemediationSuppressed` (reason
+  `excluded`) naming the workloads, a Warning event `RemediationExcluded` is
+  sent, and `smb_mount_healer_remediation_suppressed_total{reason="excluded"}`
+  goes up by one. Other broken volumes on the node are still healed, unless
+  one of their pods also mounts this volume.
+- **Outcome:** none. If the annotation (or the co-tenant) only shows up while
+  an episode is planning, that episode ends `skipped_excluded` before anything
+  is scaled. It doesn't count towards the backoff.
+- **Does not:** raise an alert. The shipped alerts watch remediations, and
+  there is none. To be paged for mounts that stay broken, alert on
+  `smb_mount_healer_mount_status{status="Broken"} == 1`.
+- **Afterwards:** heal the mount by hand, or remove the annotation. The next
+  check (at most 30s later) then starts a normal episode.
+- **Tested by:** e2e `TestS19ExcludedCoTenant`; sim `s19-excluded-cotenant`,
+  `s19b-excluded-during-planning`.
+
 ### Something scales the workload back up
 
 - **Symptom:** a GitOps controller (Flux drift detection, Argo CD self-heal),
@@ -294,12 +318,34 @@ each differently:
 
 The healer drains a node by scaling the **whole** owning Deployment or
 StatefulSet to 0, through its scale subresource, and restores the original
-replica count later. Scaling isn't per node, PodDisruptionBudgets don't
-apply to it, and there is **no per-workload opt-out**
-([#38](https://github.com/marcherschel/smb-mount-healer/issues/38)): every
-Deployment/StatefulSet with a broken SMB pod on a node is in scope. The only
-switches are cluster-wide [dry run](../README.md#safety) and aborting a
-running episode. Think twice in these cases:
+replica count later. Scaling isn't per node and PodDisruptionBudgets don't
+apply to it. Every Deployment/StatefulSet with a broken SMB pod on a node is
+in scope unless you opt it out. For the whole cluster there is
+[dry run](../README.md#safety).
+
+### Opting a workload out
+
+```sh
+kubectl annotate deployment <name> smbhealer.herschel.io/exclude=true   # or statefulset
+```
+
+Only the value `true` counts, and only on the Deployment/StatefulSet itself,
+not on its pods, pod template or namespace. The healer then never scales that
+workload. The price:
+
+- **Its broken mounts are not healed**, only
+  [reported](#an-excluded-workload-uses-the-volume).
+- **Neither are those of its co-tenants.** Another workload that uses the same
+  broken volume on the same node is left alone too, because the volume can't
+  be remounted while the excluded pods hold it. If the mount silently
+  disappeared, those pods keep writing to the node's local disk until someone
+  steps in. Workloads that share a volume should be excluded together or not
+  at all.
+- **It doesn't stop a running episode.** A workload that is already scaled
+  down is still restored to its original replicas. To stop an episode, abort
+  it (`kubectl annotate smbr <name> smbhealer.herschel.io/abort=true`).
+
+Opt out, or think twice about using the healer, in these cases:
 
 ### RWX volumes shared across many nodes
 

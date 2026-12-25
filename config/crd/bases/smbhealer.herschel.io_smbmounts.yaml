@@ -243,6 +243,7 @@ spec:
                     - healed
                     - verify_failed
                     - skipped_no_owner
+                    - skipped_excluded
                     - rolled_back
                     - dry_run
                     - failed

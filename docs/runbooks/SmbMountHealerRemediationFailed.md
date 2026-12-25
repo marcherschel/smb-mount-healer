@@ -23,6 +23,8 @@ A remediation episode (`SmbMountRemediation`, `smbr`) of the Go smb-mount-healer
 - `failed`: a host task failed (sweep) or an unrecoverable error ended the episode;
 - `skipped_no_owner`: never touched, because the broken pods have no Deployment/StatefulSet owner the healer could scale.
 
+`skipped_excluded` (a workload annotated `smbhealer.herschel.io/exclude=true` keeps the volume mounted, see [failure-modes.md](../failure-modes.md#an-excluded-workload-uses-the-volume)) does not fire this alert: nothing was touched, on request.
+
 Only live remediations count (`mode="live"`); dry-run episodes end with outcome `dry_run` and never fire this.
 
 ## Diagnosis

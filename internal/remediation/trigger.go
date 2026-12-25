@@ -1,6 +1,7 @@
 package remediation
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -32,10 +33,14 @@ type finding struct {
 //     lastFinished + BackoffBase*2^(k-1), capped at BackoffMax.
 //   - Scope conflict: a broken pod's owner is in the scope of an active
 //     remediation on another node.
+//   - Excluded: healing a Workload finding would need an opted-out workload
+//     (v1alpha1.AnnotationExclude) drained. It lasts until a human acts, so
+//     it is reported ahead of the other reasons and does not hold back the
+//     node's other findings, Sweeps included.
 //
 // Suppressed lists every SmbMount with a finding that was not included.
 func Trigger(in TriggerInput, cfg Config) TriggerDecision {
-	dec := TriggerDecision{Suppressed: map[string]SuppressionReason{}}
+	dec := TriggerDecision{Suppressed: map[string]SuppressionReason{}, Excluded: map[string][]string{}}
 
 	var mounts []*v1alpha1.SmbMount
 	seen := map[string]bool{}
@@ -81,6 +86,11 @@ func Trigger(in TriggerInput, cfg Config) TriggerDecision {
 			}
 		}
 		if len(f.reasons) > 0 {
+			if ws := excludedFor(in, cfg, sm.Name); len(ws) > 0 {
+				dec.Suppressed[sm.Name] = v1alpha1.SuppressionExcluded
+				dec.Excluded[sm.Name] = ws
+				continue
+			}
 			work = append(work, f)
 			continue
 		}
@@ -162,6 +172,19 @@ func Trigger(in TriggerInput, cfg Config) TriggerDecision {
 	return dec
 }
 
+// excludedFor returns the excluded workloads a remediation of the SmbMount
+// name would have to drain, planned exactly like the remediation would.
+func excludedFor(in TriggerInput, cfg Config, name string) []string {
+	if !slices.ContainsFunc(in.Workloads, func(w WorkloadObservation) bool { return w.Excluded }) {
+		return nil
+	}
+	m := newMachine(&v1alpha1.SmbMountRemediation{Spec: v1alpha1.SmbMountRemediationSpec{
+		NodeName: in.NodeName, Type: v1alpha1.RemediationTypeWorkload,
+		Trigger: v1alpha1.RemediationTrigger{SmbMounts: []string{name}},
+	}}, Observation{Now: in.Now, SmbMounts: in.SmbMounts, Pods: in.Pods, Workloads: in.Workloads}, cfg)
+	return m.excludedWorkloads(m.planWorkloadScope())
+}
+
 func triggerReason(r v1alpha1.FailureReason) v1alpha1.TriggerReason {
 	switch r {
 	case v1alpha1.ReasonNotMountpoint:
@@ -228,11 +251,16 @@ func finishedTime(r *v1alpha1.SmbMountRemediation) time.Time {
 
 // noOp reports whether a terminal remediation finished without acting on the
 // host or on workloads: a Sweep whose fresh probe left nothing to sweep, or a
-// Workload remediation superseded by another node's. Such an episode must not
-// count towards backoff: it would delay the remediation the finding needs.
+// Workload remediation superseded by another node's or stopped by an excluded
+// workload. Such an episode must not count towards backoff: it would delay
+// the remediation the finding needs.
 func noOp(r *v1alpha1.SmbMountRemediation) bool {
 	for _, t := range r.Status.Transitions {
-		if t.To == v1alpha1.StageFinalizing && (t.Reason == ReasonNothingToSweep || t.Reason == ReasonSuperseded) {
+		if t.To != v1alpha1.StageFinalizing {
+			continue
+		}
+		switch t.Reason {
+		case ReasonNothingToSweep, ReasonSuperseded, ReasonExcluded:
 			return true
 		}
 	}

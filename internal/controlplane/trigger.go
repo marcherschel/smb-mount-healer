@@ -13,6 +13,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/marcherschel/smb-mount-healer/api/v1alpha1"
+	"github.com/marcherschel/smb-mount-healer/internal/command"
 	"github.com/marcherschel/smb-mount-healer/internal/remediation"
 )
 
@@ -42,6 +43,10 @@ func (e *Engine) ReconcileTrigger(ctx context.Context, node string) (reconcile.R
 	in := remediation.TriggerInput{NodeName: node, Now: now, SmbMounts: mounts, Remediations: rems.Items}
 	if anyFinding(mounts) {
 		if in.Pods, err = e.nodePods(ctx, node, mounts); err != nil {
+			return reconcile.Result{}, err
+		}
+		// For the opt-out annotation of the pods' owners.
+		if in.Workloads, err = e.workloads(ctx, podOwners(in.Pods)); err != nil {
 			return reconcile.Result{}, err
 		}
 	}
@@ -75,6 +80,9 @@ func (e *Engine) ReconcileTrigger(ctx context.Context, node string) (reconcile.R
 		}
 		prev := meta.FindStatusCondition(sm.Status.Conditions, v1alpha1.ConditionRemediationSuppressed)
 		want := TriggerFields{RemediationsLastHour: count, Suppressed: suppressionCondition(prev, reason, suppressed)}
+		if suppressed && reason == v1alpha1.SuppressionExcluded {
+			want.Suppressed.Message = remediation.ExcludedMessage(dec.Excluded[sm.Name])
+		}
 		if suppressed {
 			setRequeue(e.suppressedRequeue())
 		}
@@ -89,6 +97,17 @@ func (e *Engine) ReconcileTrigger(ctx context.Context, node string) (reconcile.R
 			log.Info("remediation suppressed", "smbMount", sm.Name, "reason", reason)
 			if e.m != nil {
 				e.m.RemediationSuppressed.WithLabelValues(string(reason)).Inc()
+			}
+			// Unlike the other reasons this one does not pass on its own, and
+			// no remediation exists that could report it.
+			if reason == v1alpha1.SuppressionExcluded {
+				if err := e.exec.ExecuteCluster(ctx, command.EmitEvent{
+					Regarding: command.ObjectRef{Kind: "SmbMount", Name: sm.Name, UID: sm.UID},
+					Type:      command.EventWarning, Reason: "RemediationExcluded", Action: "Trigger",
+					Message: want.Suppressed.Message,
+				}); err != nil {
+					return reconcile.Result{}, err
+				}
 			}
 		}
 	}
@@ -166,6 +185,8 @@ func suppressionMessage(r v1alpha1.SuppressionReason) string {
 		return "remediation suppressed: an active remediation on another node owns an affected workload"
 	case v1alpha1.SuppressionActiveRemediation:
 		return "remediation suppressed: another remediation is active on this node"
+	case v1alpha1.SuppressionExcluded:
+		return "remediation suppressed: an excluded workload keeps the volume mounted"
 	}
 	return "remediation suppressed"
 }

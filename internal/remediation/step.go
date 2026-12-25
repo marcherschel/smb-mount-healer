@@ -177,7 +177,8 @@ func (m *machine) enter(s v1alpha1.Stage) {
 		if out == "" {
 			out = m.defaultOutcome()
 		}
-		if m.dry && out != v1alpha1.OutcomeRolledBack && out != v1alpha1.OutcomeSkippedNoOwner {
+		if m.dry && out != v1alpha1.OutcomeRolledBack &&
+			out != v1alpha1.OutcomeSkippedNoOwner && out != v1alpha1.OutcomeSkippedExcluded {
 			out = v1alpha1.OutcomeDryRun
 		}
 		m.st.Outcome = out
@@ -218,6 +219,8 @@ func (m *machine) defaultMessage(out v1alpha1.Outcome) string {
 		return "verification failed for " + strings.Join(failed, ", ")
 	case v1alpha1.OutcomeSkippedNoOwner:
 		return "no Deployment/StatefulSet owns the broken pods; manual restart needed"
+	case v1alpha1.OutcomeSkippedExcluded:
+		return "an excluded workload keeps the volume mounted"
 	case v1alpha1.OutcomeRolledBack:
 		return "rolled back"
 	case v1alpha1.OutcomeDryRun:
@@ -315,7 +318,8 @@ func (m *machine) stepFinalizing() {
 	typ := command.EventNormal
 	switch out {
 	case v1alpha1.OutcomeHealed, v1alpha1.OutcomeDryRun:
-	case v1alpha1.OutcomeVerifyFailed, v1alpha1.OutcomeSkippedNoOwner, v1alpha1.OutcomeRolledBack, v1alpha1.OutcomeFailed:
+	case v1alpha1.OutcomeVerifyFailed, v1alpha1.OutcomeSkippedNoOwner, v1alpha1.OutcomeSkippedExcluded,
+		v1alpha1.OutcomeRolledBack, v1alpha1.OutcomeFailed:
 		typ = command.EventWarning
 	}
 	m.event(typ, "RemediationFinished", "Finalize", fmt.Sprintf("outcome %s: %s", out, m.st.Message))
