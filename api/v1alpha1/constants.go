@@ -12,6 +12,13 @@ const (
 	// non-terminal remediation to the rolling_back stage.
 	AnnotationAbort = Group + "/abort"
 
+	// AnnotationExclude, set to "true" on a Deployment or StatefulSet, opts it
+	// out: the healer never scales it. A broken volume it keeps mounted is
+	// reported (RemediationSuppressed, reason excluded) but not remediated.
+	// It is honoured until planning ends; a workload an episode has already
+	// scaled down is still restored.
+	AnnotationExclude = Group + "/exclude"
+
 	// LabelNode carries the node name on SmbMount, SmbHostTask,
 	// SmbMountRemediation and SmbQuarantine objects (used for per-node watches).
 	LabelNode = Group + "/node"
@@ -40,7 +47,7 @@ const (
 	// ConditionDegraded is written by the control plane (last outcome not healed).
 	ConditionDegraded = "Degraded"
 	// ConditionRemediationSuppressed is written by the control plane when a
-	// trigger was suppressed (backoff, scope conflict); reason = SuppressionReason.
+	// trigger was suppressed (backoff, scope conflict, excluded workload); reason = SuppressionReason.
 	ConditionRemediationSuppressed = "RemediationSuppressed"
 )
 

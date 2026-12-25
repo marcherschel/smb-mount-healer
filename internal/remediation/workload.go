@@ -181,10 +181,56 @@ func (m *machine) planWorkloadScope() plannedScope {
 	return ps
 }
 
+// excludedWorkloads returns the opted-out workloads (v1alpha1.AnnotationExclude)
+// that would have to be drained for ps to heal, sorted: planned owners, and
+// owners of pods on any planned PV whose globalmount is not healthy (the
+// co-tenants extendScope would add while draining).
+func (m *machine) excludedWorkloads(ps plannedScope) []string {
+	var out []string
+	check := func(ref v1alpha1.WorkloadRef) {
+		if o, ok := m.idx.workload(ref); ok && o.Exists && o.Excluded {
+			out = append(out, ref.String())
+		}
+	}
+	for _, ref := range ps.owners {
+		check(ref)
+	}
+	for i := range m.idx.pods {
+		p := &m.idx.pods[i]
+		if p.Owner == nil || p.Terminating {
+			continue
+		}
+		for _, pv := range p.PVs {
+			if ps.cotenants[pv] || (ps.pvs[pv] && !m.idx.globalmountHealthy(pv)) {
+				check(*p.Owner)
+				break
+			}
+		}
+	}
+	return sortedUnique(out)
+}
+
+// maxExcludedNames bounds the workloads listed by ExcludedMessage.
+const maxExcludedNames = 10
+
+// ExcludedMessage says why a mount is left alone and what to do about it.
+func ExcludedMessage(workloads []string) string {
+	names := workloads
+	more := ""
+	if len(names) > maxExcludedNames {
+		more = fmt.Sprintf(" and %d more", len(names)-maxExcludedNames)
+		names = names[:maxExcludedNames]
+	}
+	return "not remediated: excluded workload(s) keep the volume mounted: " + strings.Join(names, ", ") + more +
+		"; heal it by hand or remove the annotation " + v1alpha1.AnnotationExclude
+}
+
 // mergeScope turns a plan into a status scope. originalReplicas of
 // workloads already in status are kept (status is the source of truth);
 // new workloads record the live spec.replicas. Workloads that do not exist
-// (or are not observed) are dropped.
+// (or are not observed) are dropped, and so are excluded ones: it only runs
+// while planning, before anything was scaled, and a rollback must not write
+// their replicas either.
 func (m *machine) mergeScope(ps plannedScope) *v1alpha1.RemediationScope {
 	prev := map[string]v1alpha1.ScopedWorkload{}
 	for _, w := range m.scopeWorkloads() {
@@ -201,12 +247,15 @@ func (m *machine) mergeScope(ps plannedScope) *v1alpha1.RemediationScope {
 		if len(sc.Workloads) >= maxScopeWorkloads {
 			break
 		}
+		o, ok := m.idx.workload(ps.owners[k])
+		if ok && o.Excluded {
+			continue
+		}
 		if w, ok := prev[k]; ok {
 			sc.Workloads = append(sc.Workloads, w)
 			keep[k] = true
 			continue
 		}
-		o, ok := m.idx.workload(ps.owners[k])
 		if !ok || !o.Exists {
 			continue
 		}
@@ -558,6 +607,12 @@ func (m *machine) stepPlanningWorkload() {
 		return
 	}
 	ps := m.planWorkloadScope()
+	if names := m.excludedWorkloads(ps); len(names) > 0 {
+		// Draining the others would be for nothing: the volume stays mounted.
+		m.st.Scope = m.mergeScope(ps)
+		m.finalize(ReasonExcluded, v1alpha1.OutcomeSkippedExcluded, ExcludedMessage(names))
+		return
+	}
 	if names := m.conflicts(m.conflictRefs(ps), true); len(names) > 0 {
 		m.st.Scope = nil
 		setCondition(&m.st.Conditions, metav1.Condition{
@@ -636,7 +691,7 @@ func (m *machine) extendScope() {
 				continue
 			}
 			o, ok := m.idx.workload(*p.Owner)
-			if !ok || !o.Exists {
+			if !ok || !o.Exists || o.Excluded {
 				continue
 			}
 			m.st.Scope.Workloads = append(m.st.Scope.Workloads, v1alpha1.ScopedWorkload{

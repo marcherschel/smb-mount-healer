@@ -369,6 +369,31 @@ func (wl *Workload) SetReplicas(n int32, who string, human bool) {
 	w.trace.add(Event{Kind: "scale", Obj: wl.ref(), To: strconv.Itoa(int(n)), Reason: who})
 }
 
+// SetExcluded sets or removes the opt-out annotation, as a human would.
+func (wl *Workload) SetExcluded(on bool) {
+	w := wl.w
+	var obj client.Object = &appsv1.Deployment{}
+	if wl.Kind == v1alpha1.WorkloadKindStatefulSet {
+		obj = &appsv1.StatefulSet{}
+	}
+	if err := w.store.Get(w.ctx, client.ObjectKey{Namespace: AppNS, Name: wl.Name}, obj); err != nil {
+		w.violation("get %s: %v", wl.Name, err)
+		return
+	}
+	a := obj.GetAnnotations()
+	if a == nil {
+		a = map[string]string{}
+	}
+	delete(a, v1alpha1.AnnotationExclude)
+	if on {
+		a[v1alpha1.AnnotationExclude] = "true"
+	}
+	obj.SetAnnotations(a)
+	if err := w.store.Update(w.ctx, obj); err != nil {
+		w.violation("annotate %s: %v", wl.Name, err)
+	}
+}
+
 // Fighter is a Flux-like loop that keeps setting a workload back to its
 // replicas while active.
 type Fighter struct {

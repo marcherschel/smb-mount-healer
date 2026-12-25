@@ -2,6 +2,7 @@ package remediation
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -80,6 +81,15 @@ func once(t *testing.T, w *world, obj *v1alpha1.SmbMountRemediation, cfg Config,
 }
 
 func dry(obj *v1alpha1.SmbMountRemediation) { obj.Spec.DryRun = true }
+
+func noScale(t *testing.T, res []Result) {
+	t.Helper()
+	for _, r := range res {
+		if c := cmdsOf[command.ScaleWorkload](r.Commands); len(c) > 0 {
+			t.Fatalf("unexpected scale commands: %+v", c)
+		}
+	}
+}
 
 func noScaleOrDelete(t *testing.T, res []Result) {
 	t.Helper()
@@ -176,6 +186,34 @@ func rowCases() []rowCase {
 				w.pods[i].Owner = nil
 			}
 		}), check: outcome(v1alpha1.OutcomeSkippedNoOwner)})
+	exclude := func(name string) func(*world, *v1alpha1.SmbMountRemediation) {
+		return func(w *world, _ *v1alpha1.SmbMountRemediation) { w.workloads[dep(name).String()].Excluded = true }
+	}
+	skippedExcluded := func(name string) func(t *testing.T, res []Result) {
+		return func(t *testing.T, res []Result) {
+			t.Helper()
+			outcome(v1alpha1.OutcomeSkippedExcluded)(t, res)
+			noScale(t, res)
+			hasEvent("RemediationFinished")(t, res)
+			st := res[len(res)-1].Status
+			if !strings.Contains(st.Message, dep(name).String()) {
+				t.Fatalf("message does not name the excluded workload: %q", st.Message)
+			}
+			for _, w := range st.Scope.Workloads {
+				if w.Name == name {
+					t.Fatalf("excluded workload in scope: %+v", w)
+				}
+			}
+		}
+	}
+	// Annotated after the trigger: the owner of the broken pod, a co-tenant.
+	add(rowCase{name: "excluded owner", typ: W, from: v1alpha1.StagePlanning, to: v1alpha1.StageFinalizing, reason: ReasonExcluded,
+		run: stepAt(W, v1alpha1.StagePlanning, nil, exclude("app"), 0, 1), check: skippedExcluded("app")})
+	add(rowCase{name: "excluded co-tenant", typ: W, from: v1alpha1.StagePlanning, to: v1alpha1.StageFinalizing, reason: ReasonExcluded,
+		run: stepAt(W, v1alpha1.StagePlanning, nil, exclude("co"), 0, 1), check: skippedExcluded("co")})
+	add(rowCase{name: "excluded dry_run", typ: W, from: v1alpha1.StagePlanning, to: v1alpha1.StageFinalizing, reason: ReasonExcluded,
+		run:   stepAt(W, v1alpha1.StagePlanning, running, func(w *world, o *v1alpha1.SmbMountRemediation) { exclude("co")(w, o); dry(o) }, 0, 1),
+		check: skippedExcluded("co")})
 	add(rowCase{name: "planning scope_conflict", typ: W, from: v1alpha1.StagePlanning, to: v1alpha1.StagePending, reason: ReasonScopeConflict,
 		run: stepAt(W, v1alpha1.StagePlanning, nil, func(w *world, _ *v1alpha1.SmbMountRemediation) {
 			w.others = []v1alpha1.SmbMountRemediation{olderActive("n2", dep("co"))}
