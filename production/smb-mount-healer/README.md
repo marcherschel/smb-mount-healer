@@ -324,7 +324,7 @@ Kubernetes: `>=1.31.0-0`
 | monitoring.prometheusRule.additionalRuleLabels | object | `{}` | Labels added to every alert, e.g. `team: storage`. A rule's own labels (such as `severity`) win on conflict. |
 | monitoring.prometheusRule.runbookBaseUrl | string | `"https://github.com/marcherschel/smb-mount-healer/blob/main/docs/runbooks"` | Base URL of the runbooks; each alert gets `runbook_url: <base>/<alert>.md`. Empty keeps the URLs from the rule file. |
 | monitoring.prometheusRule.disabledAlerts | list | `[]` | Alert names to leave out, e.g. `[SmbMountHealerShadowDataPending]`. Unknown names fail the render. |
-| tests.image | string | `"busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4"` | Image of the `helm test` pod (needs `wget` and `grep`). |
+| tests.image | string | `"busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"` | Image of the `helm test` pod (needs `wget` and `grep`). |
 
 ## License
 
