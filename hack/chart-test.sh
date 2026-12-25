@@ -24,7 +24,7 @@ fi
 KUBE_VERSION=${KUBE_VERSION#v}
 # https://github.com/yannh/kubeconform/pkgs/container/kubeconform
 # renovate: datasource=docker depName=ghcr.io/yannh/kubeconform
-KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.7.0@sha256:85dbef6b4b312b99133decc9c6fc9495e9fc5f92293d4ff3b7e1b30f5611823c
+KUBECONFORM_IMAGE=ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
 # Schemas are fetched from raw.githubusercontent.com, which rate-limits
 # unauthenticated clients. Each kubeconform run is a fresh container, so
 # without a shared cache every values file re-downloads every schema (~80
