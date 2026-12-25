@@ -207,7 +207,7 @@ Eventually 2m/2s, Consistently 30s/2s) and registers `WaitBaseline` with
 | `WaitRemediation(outcome)` | waits for a remediation created during the test to reach `done`; fails fast on another outcome |
 | `StageTrace(name)` | stages from `status.transitions` |
 | `Chaos.Exec(node, cmd...)`, `Chaos.Sh`, `MountInfo`, `LazyUnmount`, `MountCIFS`, `WriteFile` | host actions via client-go exec into the chaos pod |
-| `Samba.Pause(d)`, `Resume()`, `Restart()`, `Scale(n)`, `Cat(share, file)`, `Ls(share)` | samba control (also `Landmine`) |
+| `Samba.Pause(d)`, `Resume()`, `Restart()`, `Scale(n)`, `SetPassword(user, pw)`, `DropSessions()`, `Cat(share, file)`, `Ls(share)` | samba control (also `Landmine`) |
 | `Fixtures.DetachGlobalmount(pv)`, `DeletePod(w)`, `Scale(w, n)`, `Replicas(w)`, `EnableFighter(target, n)`, `DisableFighter()`, `Heartbeat(w)`, `GlobalmountPath(pv)`, `PodVolumePath(uid, pv)` | fixture manipulation |
 | `Kill(component)` | deletes the controlplane pod / the agent's worker pod and waits for the replacement |
 | `WaitBaseline()` | samba ready, fighter off, every workload at its manifest replicas and ready, an `smbm` per staged PV and all Healthy, no non-terminal `smbr`, no `smbq` (unless `AllowQuarantines()`) |
@@ -253,3 +253,4 @@ breaks.
 | S15 | Unowned co-tenant | bare Pod on library + S9 | `cotenant_test.go` |
 | S16 | Dry run | control plane `--dry-run` (patch the Deployment) + S4 | `dryrun_test.go` |
 | S17 | Quarantine lifecycle | after S6: chaos edits under `framework.QuarantineRoot` | `quarantine_test.go` |
+| S18 | Expired or rotated credentials | `Samba.SetPassword` (the Secret keeps the old one), then `Samba.DropSessions()`; restored after the second `verify_failed` episode | `credentials_test.go` |

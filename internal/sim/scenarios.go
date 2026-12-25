@@ -151,7 +151,7 @@ func checkSweepS6(w *World) []string {
 	return append(p, exactly(w, metrics.HostActionsTotal, map[string]string{"action": "quarantine", "result": "succeeded"}, 1)...)
 }
 
-// Scenarios returns every scenario (mirroring e2e S1-S17 plus crash,
+// Scenarios returns every scenario (mirroring e2e S1-S18 plus crash,
 // leader-change and multi-node cases), in a stable order.
 func Scenarios() []Scenario {
 	ss := []Scenario{
@@ -402,6 +402,7 @@ func Scenarios() []Scenario {
 			},
 		},
 		s17QuarantineLifecycle(),
+		s18ExpiredCredentials(),
 		{
 			Name: "x01-two-node-scope-contention", Max: 40 * time.Minute,
 			Opts: Options{Nodes: []string{"n1", "n2"}},
@@ -560,6 +561,34 @@ func s17QuarantineLifecycle() Scenario {
 				return []string{fmt.Sprintf("bash-style folder not adopted: %d objects", len(qs))}
 			}
 			return nil
+		},
+	}
+}
+
+// s18ExpiredCredentials: the account password changes on the server but not in
+// the node-stage Secret. Nothing happens while the cifs session lives; once it
+// is dropped the login fails, and every episode ends verify_failed because the
+// re-stage uses the same Secret. The episodes repeat behind the backoff until
+// the credentials match again; then kubelet's next mount retry succeeds.
+func s18ExpiredCredentials() Scenario {
+	const quiet = 5 * time.Minute // the session outlives the rotation
+	return Scenario{
+		Name: "s18-expired-credentials", Max: 40 * time.Minute, Setup: s4Setup,
+		Script: func(w *World) {
+			w.After(10*time.Second, "change the samba password (the Secret keeps the old one)", func() { w.Samba.Set(SambaServer, ServerRotated) })
+			w.After(10*time.Second+quiet, "drop the cifs sessions: the kernel has to log in again", func() {
+				ok, why := w.Healed()
+				w.Expectf(ok && len(w.Outcomes()) == 0, "nothing happens while the session lives: %s", why)
+				w.Samba.Set(SambaServer, ServerLoginRejected)
+			})
+			w.When("second episode finished: restore the password", func() bool { return len(w.Outcomes()) == 2 && w.ActiveRemediation() == "" },
+				func() { w.Samba.Set(SambaServer, ServerUp) })
+		},
+		Expect: []string{"Workload:verify_failed", "Workload:verify_failed"},
+		Check: func(w *World) []string {
+			p := atLeast(w, metrics.RemediationSuppressedTotal, map[string]string{"reason": "backoff"}, 1)
+			p = append(p, traceHas(w, "reasons=[stat_error]")...)
+			return append(p, exactly(w, metrics.WorkloadActionsTotal, map[string]string{"action": "scale_up", "mode": "live"}, 2)...)
 		},
 	}
 }

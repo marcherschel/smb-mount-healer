@@ -26,6 +26,12 @@ const (
 	// requests time out for flapSlow of every flapPeriod and are fine in
 	// between, until the share is remounted (the scenario sets ServerUp).
 	ServerFlapping ServerState = "flapping"
+	// ServerRotated has a new account password that the node-stage Secret
+	// does not know: established sessions keep working, new mounts fail.
+	ServerRotated ServerState = "rotated"
+	// ServerLoginRejected is ServerRotated after the sessions were dropped:
+	// the kernel's reconnect fails to log in, so stat fails fast.
+	ServerLoginRejected ServerState = "login-rejected"
 )
 
 // pausedHungAfter is how long a paused server takes to wedge a probe child.
@@ -105,6 +111,14 @@ func (s *Samba) canMount(name string) bool {
 	return st == ServerUp || st == ServerSlow || st == ServerFlapping
 }
 
+// mountError is the mount.cifs error of a server that canMount refuses.
+func (s *Samba) mountError(name string) string {
+	if st := s.server(name).state; st == ServerRotated || st == ServerLoginRejected {
+		return "mount error(13): Permission denied"
+	}
+	return "mount error(112): Host is down"
+}
+
 // classify is the probe outcome of a cifs session on server established at gen.
 func (s *Samba) classify(name string, gen int) (hostfs.ProbeClass, bool) {
 	sv := s.server(name)
@@ -112,9 +126,9 @@ func (s *Samba) classify(name string, gen int) (hostfs.ProbeClass, bool) {
 		return hostfs.ProbeStatError, false
 	}
 	switch sv.state {
-	case ServerUp:
+	case ServerUp, ServerRotated:
 		return hostfs.ProbeOK, false
-	case ServerDown:
+	case ServerDown, ServerLoginRejected:
 		return hostfs.ProbeStatError, false
 	case ServerPaused:
 		if s.w.Now().Sub(sv.since) >= pausedHungAfter {

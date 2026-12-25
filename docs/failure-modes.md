@@ -44,7 +44,7 @@ back after `EPISODE_MAX_DURATION` (30m).
 | [Flapping or degraded client](#flapping-or-degraded-client) | slow failures between ok probes | `healed` | e2e S3 netem, sim `s03c`, `s03d` |
 | [SMB server reboot](#smb-server-reboot) | `stat_error` / `stat_timeout`, or `wrong_fstype` | `healed`; shadow writes quarantined | e2e S4, S5, S6, S13 |
 | [IP change](#ip-change) | `stat_error` / `stat_timeout` | `healed` | e2e S13, sim `s13-samba-new-ip` |
-| [Expired or rotated credentials](#expired-or-rotated-credentials) | typically `stat_error`, once the session reconnects | `verify_failed`, repeated behind backoff | **none** |
+| [Expired or rotated credentials](#expired-or-rotated-credentials) | `stat_error` once the session reconnects, then `not_mountpoint` | `verify_failed`, repeated behind backoff | e2e S18, sim `s18-expired-credentials` |
 | [Partial outage: one share](#partial-outage-one-share) | only that PV's mounts | `healed`; other PVs untouched | e2e S9, S11 |
 | [Partial outage: server still down during the episode](#partial-outage-server-still-down-during-the-episode) | as above, then verification fails | `verify_failed`, then backoff | e2e S14, sim `s14-outage-during-episode` |
 | [Partial outage: several nodes at once](#partial-outage-several-nodes-at-once) | one trigger per node | one episode per scope at a time | sim `x01-two-node-scope-contention` |
@@ -147,30 +147,35 @@ each differently:
 
 ### Expired or rotated credentials
 
-> No e2e or sim scenario covers this. The behavior below follows from the
-> state machine, not from a test
-> ([#37](https://github.com/marcherschel/smb-mount-healer/issues/37)).
-
 - **Symptom:** the password in the PV's `nodeStageSecretRef` Secret no longer
-  matches the server. Nothing happens while the existing CIFS session lives.
-  Once it reconnects, for example after a server restart or a network drop,
-  the kernel fails to log in again and every `stat` returns an error.
-- **Detected as:** typically `stat_error` (any errno from `stat`/`statfs`),
-  `Broken` after the rechecks. If the reconnect hangs instead, `stat_timeout`.
+  matches the server, or the account expired or was disabled. Nothing happens
+  while the existing CIFS session lives. Once it reconnects, for example after
+  a server restart or a network drop, the server refuses the login and every
+  `stat` returns an error.
+- **Detected as:** `stat_error`, `Broken` after the rechecks. The refused login
+  fails fast, it does not hang. The errno in the worker's debug log depends on
+  the server's answer and doesn't always look like an auth problem. Seen on
+  kernel 6.8 with samba: `host is down` (wrong password), `input/output error`
+  (password must be changed), `key has been revoked` (account disabled). The
+  node's kernel log has the real status, for example `STATUS_LOGON_FAILURE`.
 - **Does:** a full Workload episode, because the healer can't tell an auth
   failure from any other dead session. The re-stage after the driver restart
   uses the same Secret, so it fails too, and the new pods stay in
   `ContainerCreating`.
 - **Outcome:** `verify_failed` after `VERIFY_WAIT` (3m), and
   [`SmbMountHealerRemediationFailed`](runbooks/SmbMountHealerRemediationFailed.md)
-  fires. Workloads are scaled back up but can't start. Each later trigger
-  repeats this after the backoff (5m, 10m, … 1h), and more than two episodes
+  fires. Workloads are scaled back up but can't start. The new pods never get
+  a mount, so later episodes are triggered by `not_mountpoint`. They repeat
+  this after each backoff (5m, 10m, … 1h), and more than two episodes
   per node in an hour raise
   [`SmbMountHealerRemediationLoop`](runbooks/SmbMountHealerRemediationLoop.md).
   The `csi-smb-node` logs (`-c smb`) on the node show the mount error.
-- **Does not:** read, check or rotate credentials. Fix the Secret. If the
-  mounts are already broken, the next episode after the backoff heals them, or
-  you can scale and restart by hand as the runbooks describe.
+- **Does not:** read, check or rotate credentials. Fix the Secret. The pods
+  then recover through kubelet's next mount retry or the next episode,
+  whichever comes first, or you can scale and restart by hand as the runbooks
+  describe.
+- **Tested by:** e2e `TestS18ExpiredCredentials` (wrong password), sim
+  `s18-expired-credentials`.
 
 ### Partial outage: one share
 

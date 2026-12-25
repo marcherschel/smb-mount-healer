@@ -71,6 +71,25 @@ func (s *Samba) Restart() *corev1.Pod {
 	return p
 }
 
+// SetPassword changes the account's password in samba's own user database
+// (S18). Existing sessions keep working. A new samba pod starts with the
+// password of the samba-credentials Secret again.
+func (s *Samba) SetPassword(user, password string) {
+	s.f.T.Helper()
+	pw := ShellQuote(password)
+	_, err := s.sh(fmt.Sprintf(`printf '%%s\n%%s\n' %s %s | smbpasswd -s %s`, pw, pw, ShellQuote(user)))
+	s.f.G.Expect(err).NotTo(gomega.HaveOccurred())
+}
+
+// DropSessions kills the smbd processes that serve a client (titled
+// "smbd[<ip>]"), so every client has to reconnect and log in again. The
+// listening smbd keeps running: the server is never unreachable.
+func (s *Samba) DropSessions() {
+	s.f.T.Helper()
+	_, err := s.sh(`pkill 'smbd\['`)
+	s.f.G.Expect(err).NotTo(gomega.HaveOccurred())
+}
+
 // Scale sets the samba Deployment's replicas (S14 outage; S8 deletes the
 // landmine). Registers no cleanup: callers restore it.
 func (s *Samba) Scale(replicas int32) {
