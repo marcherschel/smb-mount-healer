@@ -105,14 +105,18 @@ const slowConfirmWindow = 60 * time.Second
 
 // TestS3SlowServer: smbd is frozen for 20s, longer than STAT_TIMEOUT (5s)
 // but shorter than SLOW_CONFIRM_WINDOW (60s in values-e2e.yaml). Probes time
-// out or hang (stat_timeout / probe_hung), mounts stay Suspect and recover;
-// no remediation, and probes_hung returns to 0. The window leaves room for
-// the CIFS client's recovery after SIGCONT: on kernel 6.17 one mount kept
-// timing out ~20s after smbd resumed (35s of failures in total), which a 30s
-// window turned into Broken.
+// out or hang (stat_timeout / probe_hung), mounts go Suspect and recover,
+// and probes_hung returns to 0.
+//
+// The pause alone must never reach Broken. But the CIFS client's recovery
+// after SIGCONT is unbounded: on kernel 6.17 one mount kept timing out ~20s
+// after smbd resumed (35s of failures), on 7.0 ~65s (80s of failures), which
+// outlasts the 60s window. Such a mount is handled like the netem variant's
+// (see below): Broken no sooner than SLOW_CONFIRM_WINDOW after the pause,
+// and its remediation must heal it.
 func TestS3SlowServer(t *testing.T) {
 	f := framework.New(t)
-	slowServer(f, false, func() {
+	slowServer(f, func() {
 		f.Logf("SIGSTOP smbd for 20s")
 		f.Samba.Pause(20 * time.Second)
 	})
@@ -141,7 +145,7 @@ func TestS3SlowServerNetem(t *testing.T) {
 	if out, err := f.Chaos.Exec(node, "sh", "-c", fmt.Sprintf("tc qdisc add dev %[1]s root netem delay 1ms && tc qdisc del dev %[1]s root", dev)); err != nil {
 		t.Skipf("sch_netem unavailable on the host kernel (tc on %s: %v %s)", dev, err, out.Stderr)
 	}
-	slowServer(f, true, func() {
+	slowServer(f, func() {
 		f.Logf("netem delay 6s on %s (%s) for 20s", dev, node)
 		f.T.Cleanup(func() {
 			_, _ = f.Chaos.Exec(node, "sh", "-c", "tc qdisc del dev "+dev+" root 2>/dev/null || true")
@@ -152,12 +156,12 @@ func TestS3SlowServerNetem(t *testing.T) {
 }
 
 // slowServer injects a slow server (shorter than SLOW_CONFIRM_WINDOW) and
-// waits until every mount is Healthy again. Without flapping, no mount may
-// reach Broken and no remediation may start. With flapping, a mount that
-// keeps failing after the fault is gone may reach Broken, but no sooner than
-// SLOW_CONFIRM_WINDOW after the injection, and only through slow failures;
-// every remediation must heal, and none may trigger on a mount twice.
-func slowServer(f *framework.F, flapping bool, inject func()) {
+// waits until every mount is Healthy again. A mount that keeps failing after
+// the fault is gone may reach Broken, but no sooner than SLOW_CONFIRM_WINDOW
+// after the injection, and only through slow failures; every remediation
+// must heal, and none may trigger on a mount twice. If no mount reached
+// Broken, no remediation may start.
+func slowServer(f *framework.F, inject func()) {
 	f.T.Helper()
 	g := f.G
 	f.WaitBaseline()
@@ -170,16 +174,8 @@ func slowServer(f *framework.F, flapping bool, inject func()) {
 	g.Eventually(func() []string { return suspectMounts(f, rec) }).WithTimeout(time.Minute).
 		WithPolling(500*time.Millisecond).ShouldNot(gomega.BeEmpty(), "some SmbMount goes Suspect")
 
-	timeout := 3 * time.Minute
-	if flapping {
-		timeout = framework.RemediationTimeout
-	}
 	g.Eventually(func(g gomega.Gomega) {
 		for _, r := range f.NewRemediations() {
-			if !flapping {
-				gomega.StopTrying(fmt.Sprintf("remediation %s started (trigger %v): a slow server shorter than SLOW_CONFIRM_WINDOW must never reach Broken",
-					r.Name, r.Spec.Trigger.SmbMounts)).Now()
-			}
 			g.Expect(r.Status.Stage.Terminal()).To(gomega.BeTrue(), "remediation %s at %s", r.Name, r.Status.Stage)
 			if r.Status.Outcome != v1alpha1.OutcomeHealed {
 				gomega.StopTrying(fmt.Sprintf("remediation %s finished %s; trace %s; message %q", r.Name, r.Status.Outcome,
@@ -192,12 +188,9 @@ func slowServer(f *framework.F, flapping bool, inject func()) {
 				g.Expect(pm.Health).To(gomega.Equal(v1alpha1.HealthHealthy), "smbm %s pod %s", m.Name, pm.Pod)
 			}
 		}
-	}).WithTimeout(timeout).Should(gomega.Succeed(), "all mounts healthy again")
+	}).WithTimeout(framework.RemediationTimeout).Should(gomega.Succeed(), "all mounts healthy again")
 
 	broken := brokenMounts(f, rec)
-	if !flapping {
-		g.Expect(broken).To(gomega.BeEmpty(), "a slow server shorter than SLOW_CONFIRM_WINDOW must never reach Broken")
-	}
 	for _, m := range broken {
 		at, _ := rec.FirstSeen(m, v1alpha1.HealthBroken, true)
 		g.Expect(at.Sub(injectedAt)).To(gomega.BeNumerically(">=", slowConfirmWindow),
