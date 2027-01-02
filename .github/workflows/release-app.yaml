@@ -24,6 +24,8 @@ name: release-app
 #   - an annotated tag whose message contains "[skip tests]"
 #     (git tag -a v0.1.0 -m "smb-mount-healer v0.1.0 [skip tests]"), or
 #   - a manual run (workflow_dispatch) with skip_tests.
+# Only tags the repository owner pushes release; a tag pushed by anyone else
+# (a bot token) fails the plan job.
 # A manual run with input `tag` re-releases an existing tag whose run failed
 # (`bump` is ignored then).
 # release-weekly.yaml calls this workflow (workflow_call, input `bump`) for
@@ -130,6 +132,16 @@ jobs:
             ref=$GITHUB_SHA
             create_tag=true
           else
+            # A pushed tag releases only when the repository owner pushed it. Other
+            # tokens with contents: write (Renovate's octo-sts token) can create
+            # tags: the "release tags" ruleset cannot restrict creation to the
+            # owner and the release workflows, because a personal account's
+            # ruleset cannot name GitHub Actions as a bypass actor. Tags the
+            # release workflows create with the GITHUB_TOKEN start no run at all.
+            if [ "$GITHUB_EVENT_NAME" = push ] && [ "$GITHUB_ACTOR" != "$GITHUB_REPOSITORY_OWNER" ]; then
+              echo "::error::tag ${GITHUB_REF_NAME} was pushed by ${GITHUB_ACTOR}; only ${GITHUB_REPOSITORY_OWNER} releases by pushing a tag"
+              exit 1
+            fi
             tag=${INPUT_TAG:-$GITHUB_REF_NAME}
             version=${tag#v}
             if [[ "$tag" != v* || ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then

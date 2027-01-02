@@ -78,7 +78,7 @@ them, and each binary gets an SBOM attestation next to its provenance.
 
 Renovate PRs merge on their own once the required checks pass (GitHub
 auto-merge; updates without a release timestamp, such as image digests, are
-not held by the one-day `minimumReleaseAge`). Every Monday at 06:00 UTC
+not held by the five-day `minimumReleaseAge`). Every Monday at 06:00 UTC
 `.github/workflows/release-weekly.yaml` releases what landed on `main`, in
 two stages: first the app (it calls `release-app`), then the chart (it calls
 `release-chart`, which pins that new app release). `hack/release-plan.sh`
@@ -106,7 +106,9 @@ ship as the patch the weekly run computes. The signatures name
    without running the suite first (the commit already passed it in its
    PR); the GitHub release notes say so. Pushing a tag yourself
    (`git tag -s v0.2.0 -m v0.2.0 && git push origin v0.2.0`, with
-   `[skip tests]` in the message to skip the suite) still works.
+   `[skip tests]` in the message to skip the suite) still works, but only for
+   the repository owner: a tag pushed by anyone else (a bot token) fails the
+   plan job.
 2. Renovate then moves the chart's `appVersion` (and the
    `artifacthub.io/images` tag) on `main` to the new release. The next chart
    release pins the latest stable app release either way.
