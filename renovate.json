@@ -5,7 +5,7 @@
     "config:best-practices",
     "helpers:pinGitHubActionDigestsToSemver"
   ],
-  "minimumReleaseAge": "1 day",
+  "minimumReleaseAge": "5 days",
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "prHourlyLimit": 0,
   "automerge": true,
